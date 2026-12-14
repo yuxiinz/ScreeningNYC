@@ -194,7 +194,7 @@ export default async function DatePage({
                     />
 
                     <div className="flex flex-col gap-3">
-                      {movie.showtimes.map(showtime => (
+                      {movie.showtimes.slice(0, 1).map(showtime => (
                         <ShowtimeRow
                           key={showtime.id}
                           movieTitle={movie.title}
@@ -204,6 +204,39 @@ export default async function DatePage({
                           ticketLinkClassName="whitespace-nowrap border-b border-text-primary pb-0.5 text-[0.8rem] text-text-primary opacity-75 no-underline"
                         />
                       ))}
+
+                      {movie.showtimes.length > 1 ? (
+                        <details className="group">
+                          <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-[0.78rem] font-bold tracking-[0.08em] text-text-muted transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-input">
+                            <span className="group-open:hidden">
+                              SHOW {movie.showtimes.length - 1} MORE SHOWTIME
+                              {movie.showtimes.length === 2 ? '' : 'S'}
+                            </span>
+                            <span className="hidden group-open:inline">
+                              HIDE ADDITIONAL SHOWTIMES
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="transition-transform group-open:rotate-180"
+                            >
+                              ↓
+                            </span>
+                          </summary>
+
+                          <div className="mt-3 flex flex-col gap-3">
+                            {movie.showtimes.slice(1).map(showtime => (
+                              <ShowtimeRow
+                                key={showtime.id}
+                                movieTitle={movie.title}
+                                showtime={showtime}
+                                fallbackRuntimeMinutes={movie.runtimeMinutes}
+                                theaterClassName="text-[0.9rem] tracking-[0.5px] text-text-muted"
+                                ticketLinkClassName="whitespace-nowrap border-b border-text-primary pb-0.5 text-[0.8rem] text-text-primary opacity-75 no-underline"
+                              />
+                            ))}
+                          </div>
+                        </details>
+                      ) : null}
                     </div>
                   </div>
                 </section>

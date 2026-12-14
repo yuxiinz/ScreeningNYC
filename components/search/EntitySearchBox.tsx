@@ -18,6 +18,12 @@ type EntitySearchBoxProps<TLocal, TExternal> = {
   onLocalSelect: (item: TLocal) => void
   placeholder: string
   renderExternalResult?: (item: TExternal, isPending: boolean) => ReactNode
+  // Replaces the default single-button row for an external result, for rows
+  // that need their own links/actions. `resolve` runs resolveExternal.
+  renderExternalRow?: (
+    item: TExternal,
+    helpers: { isPending: boolean; isBusy: boolean; resolve: () => void }
+  ) => ReactNode
   renderLocalResult: (item: TLocal) => ReactNode
   resolveExternal?: (item: TExternal) => Promise<void>
   search: (
@@ -37,6 +43,7 @@ export default function EntitySearchBox<TLocal, TExternal>({
   onLocalSelect,
   placeholder,
   renderExternalResult,
+  renderExternalRow,
   renderLocalResult,
   resolveExternal,
   search,
@@ -102,11 +109,38 @@ export default function EntitySearchBox<TLocal, TExternal>({
         })}
 
       {!loading &&
-        renderExternalResult &&
+        (renderExternalResult || renderExternalRow) &&
         getExternalKey &&
         results.externalResults.map((item, index) => {
           const key = getExternalKey(item)
           const isPending = pendingResolveKey === key
+          const isLast = index === results.externalResults.length - 1
+
+          if (renderExternalRow) {
+            return (
+              <div
+                key={key}
+                className={[
+                  'px-[14px] py-3 text-text-primary',
+                  isLast ? '' : 'border-b border-border-subtle',
+                ].join(' ')}
+              >
+                {renderExternalRow(item, {
+                  isPending,
+                  isBusy: pendingResolveKey !== null,
+                  resolve: () => {
+                    if (pendingResolveKey === null) {
+                      void handleExternalSelect(item)
+                    }
+                  },
+                })}
+              </div>
+            )
+          }
+
+          if (!renderExternalResult) {
+            return null
+          }
 
           return (
             <SearchResultButton
@@ -118,7 +152,7 @@ export default function EntitySearchBox<TLocal, TExternal>({
                   void handleExternalSelect(item)
                 }
               }}
-              isLast={index === results.externalResults.length - 1}
+              isLast={isLast}
             >
               {renderExternalResult(item, isPending)}
             </SearchResultButton>

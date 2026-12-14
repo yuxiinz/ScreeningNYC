@@ -17,13 +17,14 @@
     "backfill:showtime-end-times": "tsx scripts/backfill_showtime_end_times.ts",
     "backfill:movie-tags-and-directors": "tsx scripts/backfill_movie_tags_and_directors.ts",
     "backfill:canonical-movies": "tsx scripts/backfill_canonical_movies.ts",
+    "backfill:movie-normalized-titles": "tsx scripts/backfill_movie_normalized_titles.ts",
+    "cleanup:unreferenced-movies": "tsx scripts/cleanup_unreferenced_movies.ts",
     "reminders:watchlist": "tsx scripts/send_watchlist_reminders.ts"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.1",
     "@prisma/adapter-pg": "^7.5.0",
     "@prisma/client": "^7.5.0",
-    "@vercel/analytics": "^2.0.1",
     "bcryptjs": "^3.0.3",
     "cheerio": "^1.2.0",
     "csv-parse": "^6.2.1",
@@ -33,10 +34,12 @@
     "next": "16.2.0",
     "next-auth": "^5.0.0-beta.30",
     "pg": "^8.20.0",
+    "prisma": "^7.10.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-leaflet": "^5.0.0",
-    "resend": "^6.9.4"
+    "resend": "^6.9.4",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -49,9 +52,8 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.0",
     "eslint-plugin-import": "^2.31.0",
-    "prisma": "^7.5.0",
+    "playwright-core": "^1.60.0",
     "tailwindcss": "^4",
-    "tsx": "^4.21.0",
     "typescript": "^5.9.3"
   }
 }

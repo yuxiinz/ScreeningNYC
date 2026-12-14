@@ -265,50 +265,32 @@ async function findMoviesByLooseTitleCandidates(
   })
 }
 
-function shouldAttemptNormalizedTitleFallback(titleCandidates: string[]) {
-  return titleCandidates.some((candidate) => {
-    const normalized = normalizeMovieName(candidate)
-    const canonical = canonicalizeTitle(candidate)
-      .toLowerCase()
-      .replace(/\s+/g, ' ')
-      .trim()
-
-    return Boolean(normalized && canonical && normalized !== canonical)
-  })
-}
-
 async function findMoviesByNormalizedTitleCandidates(
   titleCandidates: string[],
   db: DbClient
 ) {
-  if (!shouldAttemptNormalizedTitleFallback(titleCandidates)) {
+  const normalizedCandidates = [
+    ...new Set(
+      titleCandidates
+        .map((candidate) => normalizeMovieName(candidate))
+        .filter(Boolean)
+    ),
+  ]
+
+  if (normalizedCandidates.length === 0) {
     return []
   }
 
-  const normalizedCandidates = new Set(
-    titleCandidates
-      .map((candidate) => normalizeMovieName(candidate))
-      .filter(Boolean)
-  )
-
-  if (normalizedCandidates.size === 0) {
-    return []
-  }
-
-  const movies = await db.movie.findMany({
+  return db.movie.findMany({
+    where: {
+      OR: [
+        { normalizedTitle: { in: normalizedCandidates } },
+        { normalizedOriginalTitle: { in: normalizedCandidates } },
+      ],
+    },
     orderBy: {
       id: 'asc',
     },
-  })
-
-  return movies.filter((movie) => {
-    const normalizedTitle = normalizeMovieName(movie.title)
-    const normalizedOriginalTitle = normalizeMovieName(movie.originalTitle)
-
-    return (
-      normalizedCandidates.has(normalizedTitle) ||
-      (normalizedOriginalTitle && normalizedCandidates.has(normalizedOriginalTitle))
-    )
   })
 }
 

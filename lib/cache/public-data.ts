@@ -2,19 +2,17 @@ import { cacheLife, cacheTag } from 'next/cache'
 import { DateTime } from 'luxon'
 
 import { prisma } from '@/lib/prisma'
+import { fetchTmdbDirectorFilmography } from '@/lib/people/tmdb'
+import { getUpcomingShowtimeWhere } from '@/lib/showtime/display'
+import { TmdbApiKeyMissingError } from '@/lib/tmdb/client'
 import {
   dedupeTheatersByNormalizedSlug,
   normalizeTheaterSlug,
 } from '@/lib/theater/slug'
 import { APP_TIMEZONE, getDateKeyInAppTimezone } from '@/lib/timezone'
 
-export const PUBLIC_CACHE_TAGS = {
-  home: 'home-public',
-  theaterDirectory: 'theater-directory',
-  date: 'date-public',
-  movieDetail: 'movie-detail-public',
-  todaySensitive: 'today-sensitive',
-} as const
+export { PUBLIC_CACHE_TAGS } from '@/lib/cache/public-data-tags'
+import { PUBLIC_CACHE_TAGS } from '@/lib/cache/public-data-tags'
 
 const TODAY_SCHEDULE_CACHE = {
   stale: 300,
@@ -395,4 +393,87 @@ export async function getMovieDirectorPeople(movieId: number) {
       billingOrder: 'asc',
     },
   })
+}
+
+// Person pages are public and crawlable; caching keeps each visit from hitting
+// the database and TMDB. Refreshed by tag after ingest, and every 10 minutes
+// while the director has films screening (so expired showtimes drop off).
+export async function getCachedPersonDetail(personId: number) {
+  'use cache'
+
+  cacheTag(
+    PUBLIC_CACHE_TAGS.personDetail,
+    `${PUBLIC_CACHE_TAGS.personDetail}:${personId}`
+  )
+
+  const person = await prisma.person.findUnique({
+    where: { id: personId },
+    select: {
+      id: true,
+      name: true,
+      tmdbId: true,
+    },
+  })
+
+  if (!person) {
+    cacheLife(DAILY_SCHEDULE_CACHE)
+    return null
+  }
+
+  const localMovies = await prisma.movie.findMany({
+    where: {
+      peopleLinks: {
+        some: {
+          personId: person.id,
+          kind: 'DIRECTOR',
+        },
+      },
+    },
+    select: {
+      id: true,
+      tmdbId: true,
+      title: true,
+      releaseDate: true,
+      posterUrl: true,
+      directorText: true,
+      _count: {
+        select: {
+          showtimes: {
+            where: getUpcomingShowtimeWhere(),
+          },
+        },
+      },
+    },
+    orderBy: [{ updatedAt: 'desc' }, { title: 'asc' }],
+  })
+
+  let tmdbUnavailable = false
+  let externalMovies: Awaited<ReturnType<typeof fetchTmdbDirectorFilmography>> = []
+
+  if (person.tmdbId) {
+    try {
+      externalMovies = await fetchTmdbDirectorFilmography(person.tmdbId)
+    } catch (error) {
+      if (!(error instanceof TmdbApiKeyMissingError)) {
+        throw error
+      }
+
+      tmdbUnavailable = true
+    }
+  }
+
+  const hasScreeningMovie = localMovies.some((movie) => movie._count.showtimes > 0)
+
+  cacheLife(hasScreeningMovie ? TODAY_SCHEDULE_CACHE : DAILY_SCHEDULE_CACHE)
+
+  if (hasScreeningMovie) {
+    cacheTag(PUBLIC_CACHE_TAGS.todaySensitive)
+  }
+
+  return {
+    person,
+    localMovies,
+    externalMovies,
+    tmdbUnavailable,
+  }
 }

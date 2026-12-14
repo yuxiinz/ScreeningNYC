@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma'
 import { normalizeWhitespace } from '@/lib/ingest/core/text'
 import { buildFingerprint } from '@/lib/ingest/core/fingerprint'
 import { mergeMovieMetadata } from '@/lib/movie/movie-data'
+import { buildNormalizedTitleFields } from '@/lib/movie/normalize'
 
 type DbClient = typeof prisma | Prisma.TransactionClient
 
@@ -798,6 +799,10 @@ async function mergeMovieRecordsInTransaction(fromId: number, toId: number, tx: 
 
   if (!targetMovie.originalTitle && sourceMovie.originalTitle) {
     directMovieMergeData.originalTitle = sourceMovie.originalTitle
+    directMovieMergeData.normalizedOriginalTitle = buildNormalizedTitleFields({
+      title: targetMovie.title,
+      originalTitle: sourceMovie.originalTitle,
+    }).normalizedOriginalTitle
   }
 
   if (!targetMovie.backdropUrl && sourceMovie.backdropUrl) {

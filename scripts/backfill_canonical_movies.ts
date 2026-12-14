@@ -22,6 +22,7 @@ import {
 } from '@/lib/movie/canonical-merge'
 import { fetchTmdbMovieById } from '@/lib/movie/resolve'
 import { prisma } from '@/lib/prisma'
+import { buildNormalizedTitleFields } from '@/lib/movie/normalize'
 import {
   getTmdbApiKey,
   TmdbApiKeyMissingError,
@@ -302,7 +303,10 @@ async function normalizeStoredMovieTitleFields(
 
   const updatedMovie = await prisma.movie.update({
     where: { id: movie.id },
-    data: nextFields,
+    data: {
+      ...nextFields,
+      ...buildNormalizedTitleFields(nextFields),
+    },
     select: backfillMovieSelect,
   })
 

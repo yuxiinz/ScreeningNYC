@@ -13,36 +13,40 @@ Over-engineering is not permitted; maintain the shortest possible implementation
 - You must ensure the proposal’s logic is correct and must undergo end-to-end logical validation.
 
 ## Ingest anatomy
-- Entry: `scripts/ingest_theater.ts` builds `THEATER_CONFIGS`, picks a scraper via `getShowtimeScraper`, and loops theaters sequentially.
-- Adapters return `ScrapedShowtime[]` (see `lib/ingest/adapters/types.ts`): required `movieTitle`, `startTimeRaw`; optional metadata such as `ticketUrl`, `directorText`, `releaseYear`, `runtimeMinutes`, `posterUrl`, `rawFormat`, `tmdbTitleCandidates`, `sourceShowtimeId`.
-- Times: Provide local (NYC) strings; parsing is handled by `parseStartTime` in `lib/ingest/services/persist_service.ts` using `APP_TIMEZONE = America/New_York`.
-- Dedup: Fingerprint is `theaterSlug | canonical movie title | UTC start time | format`. Duplicates are skipped; missing fingerprints for the next 30 days are marked `CANCELED`.
-- Retention: expired showtimes are periodically hard-deleted by `scripts/cleanup_expired_showtimes.ts`; `scripts/backfill_showtime_end_times.ts` can backfill `endTime` once during rollout.
+- Registry: `lib/ingest/theaters.ts` is the single list of theaters (slug, name, source URL, official site, address/coords, scraper). `THEATER_SLUG_GROUPS` there holds CLI aliases (`angelika`, `nitehawk`).
+- Entry: `scripts/ingest_theater.ts` is only the CLI (slug selection, run loop, summary, exit code). No args = every registered theater.
+- Pipeline: `lib/ingest/pipeline.ts` runs one theater: scrape → parse/dedupe → group showtimes by film and resolve each film once → upsert that film's showtimes → mark missing showtimes `CANCELED`.
+- Adapters return `ScrapedShowtime[]` (see `lib/ingest/adapters/types.ts`) and never touch the DB: required `movieTitle`, `startTimeRaw`; optional metadata such as `ticketUrl`, `directorText`, `releaseYear`, `runtimeMinutes`, `posterUrl`, `rawFormat`, `tmdbTitleCandidates`, `sourceShowtimeId`.
+- Adapters must not swallow errors (`catch { continue }`): a source problem has to fail the theater visibly. A failed theater keeps its existing showtimes.
+- Times: Provide local (NYC) strings; parsing is handled by `parseStartTime` in `lib/ingest/core/showtime-parse.ts` using `APP_TIMEZONE = America/New_York`.
+- Dedup: Fingerprint is `theaterSlug | canonical movie title | UTC start time | format`. Scheduled showtimes in the next 120 days missing from a run are marked `CANCELED`, but only when every film of that run resolved.
+- Movie matching (`lib/movie/match.ts`) only uses indexed lookups. `Movie.normalizedTitle` / `normalizedOriginalTitle` are written by `buildNormalizedTitleFields` on every title write; rerun `npm run backfill:movie-normalized-titles` if `normalizeMovieName` changes.
+- Retention: expired showtimes are hard-deleted at the end of each ingest and by `scripts/cleanup_expired_showtimes.ts`.
 - Programs vs features: `isProgramContent` flags festival/series language; program items skip TMDB and are stored via `upsertLocalMovie` with `genresText: 'Program'`.
 - Formats are normalized by `normalizeFormat`; unknown values fall back to `Standard`.
+- Public GET pages never write to the DB. Movies/people are only created by ingest or by logged-in POST actions (`/api/me/*/resolve`, imports).
 
 ## Key files / map
-- `scripts/ingest_theater.ts`: config + run loop; `THEATER_SLUG_GROUPS` handles Angelika aliases.
-- `lib/ingest/adapters/index.ts`: slug → scraper switch.
-- Adapter implementations in `lib/ingest/adapters/*_adapter.ts` (metrograph, filmforum, ifc, quad, moma, momi, anthology, bam, angelika).
-- `lib/ingest/config/theater_meta.ts`: address/coords per slug.
+- `lib/ingest/theaters.ts`: theater registry.
+- `lib/ingest/pipeline.ts`: per-theater ingest.
+- `scripts/ingest_theater.ts`: CLI.
+- Adapter implementations in `lib/ingest/adapters/*-adapter.ts`.
 - `lib/ingest/core/*`: parsing helpers (`datetime`, `meta`, `text`, `url`, `http`).
-- `lib/ingest/services/persist_service.ts`: dedup, TMDB/local upserts, format normalization, cancel logic.
-- `lib/ingest/services/tmdb_service.ts`: TMDB search + scoring.
-- `prisma/schema.prisma`: Movie/Theater/Showtime/Format schema; `shownTitle` is optional depending on column availability check.
-- Automation: `.github/workflows/daily_ingest.yml` runs `npm run ingest:theater` daily at `0 10 * * *`.
+- `lib/ingest/services/persist-service.ts`: theater/movie/showtime upserts, cancel logic.
+- `lib/ingest/services/tmdb-service.ts`: TMDB search + scoring.
+- `prisma/schema.prisma`: Movie/Theater/Showtime/Format schema.
+- Automation: Railway cron service `ingest` runs `npm run ingest:theater` daily at `0 10 * * *` UTC; the script revalidates the public cache itself (`REVALIDATE_BASE_URL`, `CRON_SECRET`) even if some theaters failed. Deployment details: `docs/deploy-railway.md`.
 
 ## Common commands
 - Run all theaters: `npm run ingest:theater`
 - Limit scope: `npm run ingest:theater -- metrograph filmforum quad`
-  - Angelika aliases: `angelika`, `angelikanyc`, `angelikaev`, `angelika123` → three sites.
+  - Aliases: `angelika` → `angelikanyc angelikaev`, `nitehawk` → both Nitehawks.
 
 ## Adding or fixing a theater scraper
-1) Add adapter file under `lib/ingest/adapters/` that exports `scrape<Theater>Showtimes({ sourceUrl, theaterSlug })`. Reuse helpers in `lib/ingest/core/*` (`fetchHtml`, `normalizeDateLabel`, `parseShowtime`, `parseCommaSeparatedMeta`, `buildAbsoluteUrl`, etc.).
-2) Register the scraper in `lib/ingest/adapters/index.ts` and add a `THEATER_CONFIGS` entry in `scripts/ingest_theater.ts` (include `sourceUrl`, `sourceName`, `officialSiteUrl`, and slug).
-3) Add address/coords to `lib/ingest/config/theater_meta.ts`; keep slug consistent with `THEATER_CONFIGS`.
-4) If a slug should alias others (like Angelika), update `THEATER_SLUG_GROUPS` in `scripts/ingest_theater.ts`.
-5) Run `npm run ingest:theater -- <slug>` and watch console counts: raw, parsed, deduped, parseFailed, upserted. Failures set non-zero exit code.
+1) Add an adapter under `lib/ingest/adapters/` exporting `scrape<Theater>Showtimes({ sourceUrl, theaterSlug })`. Reuse helpers in `lib/ingest/core/*`.
+2) Add one entry to `THEATERS` in `lib/ingest/theaters.ts`.
+3) Run `npm run ingest:theater -- <slug>` and watch the summary: raw, parsed, deduped, parseFailed, films, filmFailed, upserted. Failures set a non-zero exit code.
+4) Only scrape sources that allow automated access. A source behind a bot challenge or WAF block is not ingested.
 
 ## TMDB enrichment notes
 - Optional: if `TMDB_API_KEY` is missing the run still succeeds, storing local movies only.
@@ -51,9 +55,8 @@ Over-engineering is not permitted; maintain the shortest possible implementation
 
 ## Troubleshooting
 - Parse failures: log shows `[slug] Failed to parse time: ... | <startTimeRaw>`. Inspect adapter output and ensure `startTimeRaw` has a date + time (or something `parseStartTime` can infer a year for).
-- Bad posters: `persist_service.isBadPosterUrl` filters veezi/placeholder assets; supply better URLs from the theater page when possible.
+- Bad posters: `isBadPosterUrl` in `lib/movie/movie-data.ts` filters veezi/placeholder assets; supply better URLs from the theater page when possible.
 - Seen duplicates: same fingerprint means same canonical title, UTC time, and format. If a theater legitimately shows multiple formats at the same time, vary `rawFormat`.
-- If Prisma complains about `shownTitle`: `supportsShowtimeShownTitleColumn` guards it, so leave `shownTitle` optional.
 
 ## Safe coding reminders
 - This repo runs on Next.js 16 with breaking changes—check `node_modules/next/dist/docs/` before altering app code.

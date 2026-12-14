@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import './globals.css'
-import { Analytics } from '@vercel/analytics/next'
 
 export const metadata: Metadata = {
   title: 'Screening NYC',
@@ -18,7 +17,6 @@ export default function RootLayout({
       <Suspense fallback={null}>
         <body className="flex min-h-full flex-col bg-page-bg font-sans text-text-primary">
           {children}
-          <Analytics />
         </body>
       </Suspense>
     </html>

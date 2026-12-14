@@ -27,11 +27,6 @@ const ANGELIKA_THEATERS = {
     alias: 'villageeast',
     nowPlayingUrl: 'https://angelikafilmcenter.com/villageeast/now-playing',
   },
-  angelika123: {
-    cinemaId: '21',
-    alias: 'cinemas123',
-    nowPlayingUrl: 'https://angelikafilmcenter.com/cinemas123/now-playing',
-  },
 } as const
 
 type AngelikaShowtime = {

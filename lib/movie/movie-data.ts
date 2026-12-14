@@ -2,7 +2,7 @@ import type { Movie, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { canonicalizeTitle } from '@/lib/ingest/core/screening-title'
 import { cleanText, normalizeWhitespace } from '@/lib/ingest/core/text'
-import { normalizeMovieName } from '@/lib/movie/normalize'
+import { buildNormalizedTitleFields, normalizeMovieName } from '@/lib/movie/normalize'
 import { pickDistinctOriginalTitle } from '@/lib/movie/canonical'
 import type { TmdbMovie } from '@/lib/ingest/services/tmdb-service'
 
@@ -268,14 +268,17 @@ export function buildMovieCreateData(
     preferIncomingTitle: true,
   })
 
+  const originalTitle = chooseCanonicalOriginalTitle({
+    preferredTitle: canonicalTitle,
+    tmdb,
+    fallback,
+  })
+
   return {
     ...(tmdb?.tmdbId ? { tmdbId: tmdb.tmdbId } : {}),
     title: canonicalTitle,
-    originalTitle: chooseCanonicalOriginalTitle({
-      preferredTitle: canonicalTitle,
-      tmdb,
-      fallback,
-    }),
+    originalTitle,
+    ...buildNormalizedTitleFields({ title: canonicalTitle, originalTitle }),
     releaseDate: tmdb?.releaseDate || fallbackReleaseDate,
     ...buildSharedMovieFields({ tmdb, fallback }),
   }
@@ -297,14 +300,17 @@ export function buildMovieMergeData(params: {
     preferIncomingTitle: params.preferIncomingTitle,
   })
 
+  const originalTitle = chooseCanonicalOriginalTitle({
+    existing,
+    preferredTitle: canonicalTitle,
+    tmdb,
+    fallback,
+  })
+
   return {
     title: canonicalTitle,
-    originalTitle: chooseCanonicalOriginalTitle({
-      existing,
-      preferredTitle: canonicalTitle,
-      tmdb,
-      fallback,
-    }),
+    originalTitle,
+    ...buildNormalizedTitleFields({ title: canonicalTitle, originalTitle }),
     releaseDate: chooseMergedReleaseDate({
       existing,
       tmdb,

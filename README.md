@@ -98,7 +98,6 @@ This shared movie-showtime graph is the core of the product.
 - `/date`
 - `/map`
 - `/films/[id]`
-- `/films/tmdb/[tmdbId]`
 - `/people`
 - `/people/[id]`
 
@@ -162,20 +161,18 @@ Current theater adapters cover:
 - Cinema Village
 - Spectacle
 - Roxy Cinema
-- MoMA
 - Museum of the Moving Image
 - Anthology Film Archives
 - BAM
 - Angelika New York
 - Village East by Angelika
-- Cinema 123 by Angelika
 - Paris Theater
 - Nitehawk Williamsburg
 - Nitehawk Prospect Park
 - Japan Society
 
-Theater metadata lives in `lib/ingest/config/theater_meta.ts`.
-Adapters are in `lib/ingest/adapters/index.ts`.
+All theaters (source, location, scraper) are registered in `lib/ingest/theaters.ts`.
+MoMA is not ingested: its calendar is behind a Cloudflare bot challenge.
 
 ## Tech Stack
 
@@ -279,17 +276,20 @@ npm run cleanup:showtimes
 npm run cleanup:orphan-people
 npm run backfill:showtime-end-times
 npm run backfill:movie-tags-and-directors
+npm run backfill:movie-normalized-titles
+npm run cleanup:unreferenced-movies   # dry run; add -- --execute to delete
 npm run reminders:watchlist
 ```
 
 ## Automation and Operations
 
-GitHub Actions currently run:
+The app, database and scheduled jobs run on Railway; see
+[docs/deploy-railway.md](docs/deploy-railway.md) for every service setting,
+variable, and the data migration from Neon.
 
-- `ci.yml`: typecheck, lint, and production build
-- `daily_ingest.yml`: daily ingest plus public cache revalidation
-- `cleanup_showtimes.yml`: expired showtime cleanup every 15 minutes plus today-sensitive cache revalidation
-- `watchlist_reminders.yml`: watchlist reminder job around noon America/New_York
+- Railway cron `ingest`: daily ingest (also deletes expired showtimes), then public cache revalidation
+- Railway cron `reminders`: watchlist reminder job around noon America/New_York
+- GitHub Actions `ci.yml`: typecheck, lint, and production build
 
 Cache revalidation is handled by `app/api/cache/revalidate/route.ts` and protected by `CRON_SECRET`.
 

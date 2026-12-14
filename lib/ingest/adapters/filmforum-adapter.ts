@@ -1,7 +1,10 @@
 // lib/ingest/adapters/filmforum-adapter.ts
 
 import * as cheerio from 'cheerio'
+import { DateTime } from 'luxon'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
+import { APP_TIMEZONE, getDateKeyInAppTimezone } from '../../timezone'
+import { parseStartTime } from '../core/showtime-parse'
 import { fetchHtml } from '../core/http'
 import {
   normalizeWhitespace,
@@ -203,10 +206,13 @@ function parseFilmForumMetaText(metaText: string): {
 }
 
 function extractDirectorFromDetailPage($: cheerio.CheerioAPI): string | undefined {
+  // A container's text includes its children's, so check the shortest texts
+  // first: the innermost element holding the credit has no unrelated copy.
   const texts = $('p, div, span, li, strong, b')
     .map((_, el) => normalizeWhitespace($(el).text()))
     .get()
     .filter(Boolean)
+    .sort((a, b) => a.length - b.length)
 
   for (const text of texts) {
     const m =
@@ -327,9 +333,7 @@ async function resolveFilmForumDetailContext(detailUrl?: string): Promise<{
 }> {
   if (!detailUrl) return {}
 
-  const pageInfo = await scrapeFilmForumDetailPage(detailUrl).catch(
-    () => ({} as DetailMovieInfo)
-  )
+  const pageInfo = await scrapeFilmForumDetailPage(detailUrl)
 
   if (!pageInfo.relatedDetailUrl || pageInfo.relatedDetailUrl === detailUrl) {
     return {
@@ -338,9 +342,7 @@ async function resolveFilmForumDetailContext(detailUrl?: string): Promise<{
     }
   }
 
-  const metadataInfo = await scrapeFilmForumDetailPage(pageInfo.relatedDetailUrl).catch(
-    () => pageInfo
-  )
+  const metadataInfo = await scrapeFilmForumDetailPage(pageInfo.relatedDetailUrl)
 
   return {
     pageInfo,
@@ -502,68 +504,6 @@ async function collectEntriesFromSeriesPage(seriesUrl: string): Promise<FilmForu
   return collectDirectFilmEntries($, seriesUrl)
 }
 
-async function scrapeTicketPageShowtimes(params: {
-  movieTitle: string
-  shownTitle?: string
-  ticketUrl: string
-  detailUrl?: string
-  fallbackPosterUrl?: string
-}): Promise<ScrapedShowtime[]> {
-  const html = await fetchHtml(params.ticketUrl)
-  const $ = cheerio.load(html)
-
-  const { pageInfo, metadataInfo } = await resolveFilmForumDetailContext(params.detailUrl)
-
-  const rows: ScrapedShowtime[] = []
-
-  $('.tn-prod-list-item__perf-list-item').each((_, el) => {
-    const item = $(el)
-    const statusText = item.find('.tn-prod-list-item__perf-status').text()
-    const isSoldOut = /Sold Out/i.test(statusText)
-
-    const dateText = normalizeWhitespace(
-      item.find('.tn-prod-list-item__perf-date').first().text()
-    )
-    const timeText = normalizeWhitespace(
-      item.find('.tn-prod-list-item__perf-time').first().text()
-    )
-    const perfTitle = cleanTitleText(
-      item.find('.tn-performance-title').first().text()
-    )
-
-    const href = item.find('a.tn-prod-list-item__perf-anchor').first().attr('href')
-    const purchaseUrl = buildAbsoluteUrl(params.ticketUrl, href) || params.ticketUrl
-    const sourceShowtimeId = item.attr('data-tn-performance-no') || undefined
-
-    if (!dateText || !timeText) return
-
-    const titles = resolveFilmForumTitleFields({
-      movieTitle: metadataInfo?.title || pageInfo?.relatedMovieTitle || params.movieTitle,
-      shownTitle: perfTitle || pageInfo?.shownTitle || params.shownTitle,
-      relatedMovieTitle: pageInfo?.relatedMovieTitle || metadataInfo?.title,
-    })
-
-    if (!titles.movieTitle) return
-
-    rows.push({
-      movieTitle: titles.movieTitle,
-      shownTitle: titles.shownTitle,
-      startTimeRaw: buildFilmForumStartTimeRaw(dateText, timeText),
-      ticketUrl: isSoldOut ? undefined : purchaseUrl,
-      sourceUrl: params.detailUrl || params.ticketUrl,
-      rawFormat: metadataInfo?.rawFormat,
-      sourceShowtimeId,
-      directorText: metadataInfo?.directorText,
-      releaseYear: metadataInfo?.releaseYear,
-      runtimeMinutes: metadataInfo?.runtimeMinutes,
-      overview: undefined,
-      posterUrl: metadataInfo?.posterUrl || pageInfo?.posterUrl || params.fallbackPosterUrl,
-    })
-  })
-
-  return rows
-}
-
 async function buildFallbackRowsFromEntry(entry: FilmForumEntry): Promise<ScrapedShowtime[]> {
   if (!entry.fallbackShowtimes?.length) return []
 
@@ -690,81 +630,189 @@ async function scrapeEntriesFromPage(pageUrl: string): Promise<FilmForumEntry[]>
   )
 
   for (const seriesUrl of seriesUrls) {
-    try {
-      const seriesEntries = await collectEntriesFromSeriesPage(seriesUrl)
+    const seriesEntries = await collectEntriesFromSeriesPage(seriesUrl)
 
-      for (const entry of seriesEntries) {
-        const key = `${entry.movieTitle}|${entry.detailUrl || ''}|${entry.ticketUrl || ''}`
+    for (const entry of seriesEntries) {
+      const key = `${entry.movieTitle}|${entry.detailUrl || ''}|${entry.ticketUrl || ''}`
 
-        if (!seen.has(key)) {
-          seen.add(key)
-          allEntries.push(entry)
-        }
+      if (!seen.has(key)) {
+        seen.add(key)
+        allEntries.push(entry)
       }
-    } catch {
-      continue
     }
   }
 
   return allEntries
 }
 
+type WeeklyGridShowtime = {
+  dateKey: string
+  gridTitle: string
+  detailUrl: string
+  startTimeRaw: string
+}
+
+const GRID_WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+
+// Each tab is labeled with a weekday and an HTML comment holding the day of
+// month (e.g. <!-- 14 -->). The date is the one near today matching both.
+function resolveGridDate(
+  weekday: string,
+  dayOfMonth: number,
+  today: DateTime
+): DateTime | null {
+  const weekdayNumber = GRID_WEEKDAYS.indexOf(weekday) + 1
+
+  for (let offset = -7; offset <= 13; offset += 1) {
+    const candidate = today.plus({ days: offset })
+
+    if (candidate.weekday === weekdayNumber && candidate.day === dayOfMonth) {
+      return candidate
+    }
+  }
+
+  return null
+}
+
+export function parseFilmForumWeeklyGrid(
+  html: string,
+  pageUrl: string,
+  today: DateTime = DateTime.now().setZone(APP_TIMEZONE).startOf('day')
+): WeeklyGridShowtime[] {
+  const $ = cheerio.load(html)
+  const rows: WeeklyGridShowtime[] = []
+
+  $('#tabs > ul li').each((index, li) => {
+    const weekday = ($(li).attr('class') || '').trim().toLowerCase()
+    const tabId = ($(li).find('a').attr('href') || '').replace(/^#/, '')
+    const tab = tabId ? $(`#${tabId}`) : null
+
+    if (!tab?.length || !GRID_WEEKDAYS.includes(weekday)) {
+      throw new Error(`Film Forum weekly grid tab ${index} is malformed`)
+    }
+
+    const dayComment = tab
+      .contents()
+      .toArray()
+      .find((node) => node.type === 'comment')
+    const dayOfMonth = Number.parseInt(
+      dayComment && 'data' in dayComment ? String(dayComment.data).trim() : '',
+      10
+    )
+    const date = Number.isInteger(dayOfMonth)
+      ? resolveGridDate(weekday, dayOfMonth, today)
+      : null
+
+    if (!date) {
+      throw new Error(`Film Forum weekly grid tab "${weekday}" has no resolvable date`)
+    }
+
+    const dateText = date.toFormat('EEEE, MMMM d, yyyy')
+
+    tab.find('p').each((_, p) => {
+      const filmLink = $(p).find('strong a[href*="/film/"]').first()
+      const detailUrl = buildAbsoluteUrl(pageUrl, filmLink.attr('href'))
+      const gridTitle = cleanTitleText(filmLink.html() || filmLink.text())
+
+      if (!detailUrl || !gridTitle) return
+
+      $(p)
+        .children('span')
+        .not('.alert')
+        .each((__, span) => {
+          const timeMatch = $(span).text().match(/\b(\d{1,2}:\d{2})\b/)
+          if (!timeMatch) return
+
+          rows.push({
+            dateKey: date.toISODate() || '',
+            gridTitle,
+            detailUrl,
+            startTimeRaw: buildFilmForumStartTimeRaw(dateText, timeMatch[1]),
+          })
+        })
+    })
+  })
+
+  return rows
+}
+
+function getRowDateKey(row: ScrapedShowtime): string {
+  const startTime = parseStartTime(row.startTimeRaw)
+  return startTime ? getDateKeyInAppTimezone(startTime) : ''
+}
+
+// The now_playing weekly grid is authoritative for its week. Listing and
+// series pages add dated screenings beyond that week. The ticketing site
+// (my.filmforum.org) is not scraped: it rejects automated requests.
 export async function scrapeFilmForumShowtimes(
   config: TheaterAdapterConfig
 ): Promise<ScrapedShowtime[]> {
   const { nowPlayingUrl, comingSoonUrl } = getFilmForumUrls(config.sourceUrl)
-  const allEntries: FilmForumEntry[] = []
-  const allRows: ScrapedShowtime[] = []
+
+  const nowPlayingHtml = await fetchHtml(nowPlayingUrl)
+  const gridShowtimes = parseFilmForumWeeklyGrid(nowPlayingHtml, nowPlayingUrl)
+
+  if (gridShowtimes.length === 0) {
+    throw new Error('Film Forum weekly grid contained no showtimes')
+  }
+
+  const gridLastDateKey = gridShowtimes
+    .map((row) => row.dateKey)
+    .sort()
+    .at(-1) as string
+
+  const entries: FilmForumEntry[] = []
   const seenEntries = new Set<string>()
-  const seenRows = new Set<string>()
 
   for (const pageUrl of [nowPlayingUrl, comingSoonUrl]) {
-    try {
-      const entries = await scrapeEntriesFromPage(pageUrl)
+    for (const entry of await scrapeEntriesFromPage(pageUrl)) {
+      const key = `${entry.movieTitle}|${entry.detailUrl || ''}|${entry.ticketUrl || ''}`
 
-      for (const entry of entries) {
-        const key = `${entry.movieTitle}|${entry.detailUrl || ''}|${entry.ticketUrl || ''}`
-
-        if (!seenEntries.has(key)) {
-          seenEntries.add(key)
-          allEntries.push(entry)
-        }
+      if (!seenEntries.has(key)) {
+        seenEntries.add(key)
+        entries.push(entry)
       }
-    } catch {
-      continue
     }
   }
 
-  for (const entry of allEntries) {
-    try {
-      let rows: ScrapedShowtime[] = []
-
-      if (entry.ticketUrl) {
-        rows = await scrapeTicketPageShowtimes({
-          movieTitle: entry.movieTitle,
-          shownTitle: entry.shownTitle,
-          ticketUrl: entry.ticketUrl,
-          detailUrl: entry.detailUrl,
-          fallbackPosterUrl: entry.posterUrl,
-        })
-      }
-
-      if (!rows.length) {
-        rows = await buildFallbackRowsFromEntry(entry)
-      }
-
-      for (const row of rows) {
-        const key = `${row.movieTitle}|${row.startTimeRaw}|${row.ticketUrl || ''}|${row.sourceShowtimeId || ''}`
-
-        if (!seenRows.has(key)) {
-          seenRows.add(key)
-          allRows.push(row)
-        }
-      }
-    } catch {
-      continue
+  const ticketUrlByDetailUrl = new Map<string, string>()
+  for (const entry of entries) {
+    if (entry.detailUrl && entry.ticketUrl && !ticketUrlByDetailUrl.has(entry.detailUrl)) {
+      ticketUrlByDetailUrl.set(entry.detailUrl, entry.ticketUrl)
     }
   }
 
-  return mergeFilmForumDuplicateRows(allRows)
+  const rows: ScrapedShowtime[] = []
+
+  for (const show of gridShowtimes) {
+    const { pageInfo, metadataInfo } = await resolveFilmForumDetailContext(show.detailUrl)
+    const titles = resolveFilmForumTitleFields({
+      movieTitle: metadataInfo?.title || pageInfo?.relatedMovieTitle || show.gridTitle,
+      shownTitle: pageInfo?.shownTitle || show.gridTitle,
+      relatedMovieTitle: pageInfo?.relatedMovieTitle || metadataInfo?.title,
+    })
+
+    rows.push({
+      movieTitle: titles.movieTitle,
+      shownTitle: titles.shownTitle,
+      startTimeRaw: show.startTimeRaw,
+      ticketUrl: ticketUrlByDetailUrl.get(show.detailUrl),
+      sourceUrl: show.detailUrl,
+      rawFormat: metadataInfo?.rawFormat,
+      directorText: metadataInfo?.directorText,
+      releaseYear: metadataInfo?.releaseYear,
+      runtimeMinutes: metadataInfo?.runtimeMinutes,
+      posterUrl: metadataInfo?.posterUrl || pageInfo?.posterUrl,
+    })
+  }
+
+  for (const entry of entries) {
+    for (const row of await buildFallbackRowsFromEntry(entry)) {
+      if (getRowDateKey(row) > gridLastDateKey) {
+        rows.push(row)
+      }
+    }
+  }
+
+  return mergeFilmForumDuplicateRows(rows)
 }

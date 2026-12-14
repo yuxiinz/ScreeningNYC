@@ -8,7 +8,7 @@ export const GET = createSearchRoute({
   getUserId: requireUserId,
   external: {
     getExternalTmdbId: (candidate: MeDirectorSearchExternalResult) => candidate.tmdbId,
-    getLocalTmdbId: (person) => person.tmdbId,
+    getLocalTmdbId: (result) => (result.kind === 'person' ? result.tmdbId : null),
     searchExternal: searchTmdbDirectorCandidates,
   },
   internalErrorMessage: 'Could not search directors right now.',

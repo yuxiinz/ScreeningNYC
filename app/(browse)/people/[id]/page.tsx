@@ -3,10 +3,8 @@ import { notFound } from 'next/navigation'
 import BackButton from '@/components/BackButton'
 import MovieGridCard from '@/components/movie/MovieGridCard'
 import PersonListActions from '@/components/person/PersonListActions'
-import { fetchTmdbDirectorFilmography } from '@/lib/people/tmdb'
 import { getCurrentUserId } from '@/lib/auth/require-user-id'
-import { prisma } from '@/lib/prisma'
-import { TmdbApiKeyMissingError } from '@/lib/tmdb/client'
+import { getCachedPersonDetail } from '@/lib/cache/public-data'
 import { getPersonStatesForUser } from '@/lib/user-people/service'
 
 export default async function PersonDetailPage({
@@ -22,62 +20,16 @@ export default async function PersonDetailPage({
     notFound()
   }
 
-  const person = await prisma.person.findUnique({
-    where: {
-      id: personId,
-    },
-    select: {
-      id: true,
-      name: true,
-      tmdbId: true,
-    },
-  })
+  const detail = await getCachedPersonDetail(personId)
 
-  if (!person) {
+  if (!detail) {
     notFound()
   }
 
-  const localMovies = await prisma.movie.findMany({
-    where: {
-      peopleLinks: {
-        some: {
-          personId: person.id,
-          kind: 'DIRECTOR',
-        },
-      },
-    },
-    select: {
-      id: true,
-      tmdbId: true,
-      title: true,
-      releaseDate: true,
-      posterUrl: true,
-      directorText: true,
-    },
-    orderBy: [
-      {
-        updatedAt: 'desc',
-      },
-      {
-        title: 'asc',
-      },
-    ],
-  })
+  const { person, localMovies, externalMovies, tmdbUnavailable } = detail
 
-  let tmdbUnavailable = false
-  let externalMovies: Awaited<ReturnType<typeof fetchTmdbDirectorFilmography>> = []
-
-  if (person.tmdbId) {
-    try {
-      externalMovies = await fetchTmdbDirectorFilmography(person.tmdbId)
-    } catch (error) {
-      if (error instanceof TmdbApiKeyMissingError) {
-        tmdbUnavailable = true
-      } else {
-        throw error
-      }
-    }
-  }
+  const screeningMovies = localMovies.filter((movie) => movie._count.showtimes > 0)
+  const otherLocalMovies = localMovies.filter((movie) => movie._count.showtimes === 0)
 
   const localTmdbIds = new Set(
     localMovies
@@ -129,12 +81,12 @@ export default async function PersonDetailPage({
 
       <section className="mb-12">
         <h2 className="mb-5 border-b border-border-strong pb-2.5 text-[1.15rem] font-bold tracking-[0.5px] text-text-primary">
-          IN DATABASE
+          NOW SCREENING IN NYC
         </h2>
 
-        {localMovies.length > 0 ? (
+        {screeningMovies.length > 0 ? (
           <div className="grid gap-7 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
-            {localMovies.map((movie) => (
+            {screeningMovies.map((movie) => (
               <MovieGridCard
                 key={movie.id}
                 href={`/films/${movie.id}`}
@@ -146,7 +98,30 @@ export default async function PersonDetailPage({
             ))}
           </div>
         ) : (
-          <p className="text-text-empty">No local films available.</p>
+          <p className="text-text-empty">No films by this director are screening in NYC right now.</p>
+        )}
+      </section>
+
+      <section className="mb-12">
+        <h2 className="mb-5 border-b border-border-strong pb-2.5 text-[1.15rem] font-bold tracking-[0.5px] text-text-primary">
+          IN DATABASE
+        </h2>
+
+        {otherLocalMovies.length > 0 ? (
+          <div className="grid gap-7 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
+            {otherLocalMovies.map((movie) => (
+              <MovieGridCard
+                key={movie.id}
+                href={`/films/${movie.id}`}
+                title={movie.title}
+                posterUrl={movie.posterUrl}
+                directorText={movie.directorText}
+                releaseDate={movie.releaseDate}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="text-text-empty">No other films by this director in Screening NYC.</p>
         )}
       </section>
 
@@ -160,11 +135,11 @@ export default async function PersonDetailPage({
             {tmdbOnlyMovies.map((movie) => (
               <MovieGridCard
                 key={movie.tmdbId}
-                href={`/films/tmdb/${movie.tmdbId}`}
-                prefetch={false}
+                href={`https://www.themoviedb.org/movie/${movie.tmdbId}`}
+                external
                 title={movie.title}
                 posterUrl={movie.posterUrl}
-                secondaryText="TMDB"
+                secondaryText="TMDB ↗"
                 year={movie.year}
               />
             ))}

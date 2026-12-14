@@ -24,6 +24,7 @@ type MovieGridCardProps = {
   releaseDate?: Date | null
   year?: number | null
   prefetch?: boolean
+  external?: boolean
   children?: ReactNode
 }
 
@@ -36,6 +37,7 @@ export default function MovieGridCard({
   releaseDate,
   year,
   prefetch,
+  external = false,
   children,
 }: MovieGridCardProps) {
   const displayYear =
@@ -49,7 +51,8 @@ export default function MovieGridCard({
     <article className="flex flex-col">
       <Link
         href={href}
-        prefetch={prefetch}
+        prefetch={external ? false : prefetch}
+        {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
         className="block text-inherit no-underline"
       >
         <div className={POSTER_CARD_CLASS}>

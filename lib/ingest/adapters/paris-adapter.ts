@@ -475,8 +475,14 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
-async function fetchVistaAccessToken(): Promise<string | null> {
-  if (!VISTA_USERNAME || !VISTA_PASSWORD || !VISTA_CLIENT_ID) return null
+// Regular Paris showtimes only exist in Vista; without a token the scrape
+// would silently contain special events only, so both cases fail loudly.
+async function fetchVistaAccessToken(): Promise<string> {
+  if (!VISTA_USERNAME || !VISTA_PASSWORD || !VISTA_CLIENT_ID) {
+    throw new Error(
+      'Paris Vista credentials are missing (PARIS_VISTA_USERNAME, PARIS_VISTA_PASSWORD, PARIS_VISTA_CLIENT_ID)'
+    )
+  }
 
   const body = new URLSearchParams({
     grant_type: 'password',
@@ -485,23 +491,24 @@ async function fetchVistaAccessToken(): Promise<string | null> {
     client_id: VISTA_CLIENT_ID,
   })
 
-  try {
-    const response = await fetchJson<VistaTokenResponse>(
-      VISTA_AUTH_URL,
-      {
-        body: body.toString(),
-        timeout: 20000,
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-      }
-    )
+  const response = await fetchJson<VistaTokenResponse>(
+    VISTA_AUTH_URL,
+    {
+      body: body.toString(),
+      timeout: 20000,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+    }
+  )
 
-    const token = cleanText(response.data?.access_token)
-    return token || null
-  } catch {
-    return null
+  const token = cleanText(response.data?.access_token)
+
+  if (!token) {
+    throw new Error('Paris Vista token response did not include an access token')
   }
+
+  return token
 }
 
 async function fetchVistaScreeningDates(token: string): Promise<string[]> {
@@ -613,7 +620,6 @@ async function scrapeVistaShowtimes(
   config: TheaterAdapterConfig
 ): Promise<ScrapedShowtime[]> {
   const token = await fetchVistaAccessToken()
-  if (!token) return []
 
   const dates = await fetchVistaScreeningDates(token)
   if (dates.length === 0) return []

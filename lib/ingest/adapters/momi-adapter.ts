@@ -1,36 +1,47 @@
-// lib/ingest/adapters/momi-adapter.ts
-
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import * as cheerio from 'cheerio'
 import { DateTime } from 'luxon'
-import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
-import { formatShowtimeRaw } from '../core/datetime'
+import type { ScrapedShowtime } from './types'
 import { parseFormat, parseRuntimeMinutes, parseYear } from '../core/meta'
 import { decodeHtmlEntities, normalizeWhitespace } from '../core/text'
-import { APP_TIMEZONE } from '../../timezone'
+import { APP_TIMEZONE, getTodayInAppTimezone } from '../../timezone'
 
 const execFileAsync = promisify(execFile)
 
-const DEFAULT_MOMI_LIST_URL =
-  'https://movingimage.org/events/list/?tribe_filterbar_category_custom%5B0%5D=253&tribe_filterbar_category_custom%5B1%5D=230'
-
-const CURL_TIMEOUT_MS = 45000
+const MOMI_EVENTS_API_URL =
+  'https://movingimage.org/wp-json/tribe/events/v1/events'
+const MOMI_SCREENING_CATEGORY_ID = '230'
+const MOMI_LOOKAHEAD_DAYS = 90
+const MOMI_PAGE_SIZE = 50
+const CURL_TIMEOUT_MS = 60_000
 const CURL_MAX_BUFFER_BYTES = 25 * 1024 * 1024
-const TICKET_URL_PATTERNS = [
-  /altru\d+\.sky\.blackbaud\.com/i,
-  /docs\.google\.com\/forms/i,
-  /forms\.gle\//i,
-]
 
-type IcsEvent = {
-  uid: string
-  sourceUrl: string
-  movieTitle: string
-  shownTitle: string
-  startTimeRaw: string
-  categories: string[]
+type MomiApiCategory = {
+  id?: number
+  slug?: string
+}
+
+type MomiApiImage = {
+  url?: string
+}
+
+type MomiApiEvent = {
+  id?: number
+  title?: string
   description?: string
-  posterUrl?: string
+  excerpt?: string
+  start_date?: string
+  timezone?: string
+  url?: string
+  website?: string
+  image?: MomiApiImage | false | null
+  categories?: MomiApiCategory[]
+}
+
+type MomiApiResponse = {
+  events?: MomiApiEvent[]
+  total_pages?: number
 }
 
 function cleanText(value?: string | null): string {
@@ -38,8 +49,7 @@ function cleanText(value?: string | null): string {
 }
 
 function buildJinaUrl(targetUrl: string): string {
-  const cleaned = normalizeWhitespace(targetUrl).replace(/^https?:\/\//i, '')
-  return `https://r.jina.ai/http://${cleaned}`
+  return `https://r.jina.ai/${targetUrl}`
 }
 
 function unwrapJinaContent(raw: string): string {
@@ -65,342 +75,167 @@ async function fetchJinaContent(targetUrl: string): Promise<string> {
     throw new Error(`[momi] Empty response from Jina proxy for ${targetUrl}`)
   }
 
+  if (/Attention Required!|Target URL returned error 403|Cloudflare/i.test(text)) {
+    throw new Error(`[momi] Events API was blocked for ${targetUrl}`)
+  }
+
   return text
 }
 
-function buildIcsListUrl(sourceUrl: string): string {
-  const fallback = new URL(DEFAULT_MOMI_LIST_URL)
-  const cleaned = normalizeWhitespace(sourceUrl)
+function buildApiUrl(page: number): string {
+  const start = DateTime.fromISO(getTodayInAppTimezone(), {
+    zone: APP_TIMEZONE,
+  }).startOf('day')
+  const end = start.plus({ days: MOMI_LOOKAHEAD_DAYS }).endOf('day')
+  const url = new URL(MOMI_EVENTS_API_URL)
 
-  let url: URL
-  try {
-    url = new URL(cleaned || DEFAULT_MOMI_LIST_URL)
-  } catch {
-    url = fallback
-  }
-
-  url.protocol = 'https:'
-  url.hostname = 'movingimage.org'
-  url.pathname = '/events/list/'
-  url.searchParams.set('ical', '1')
-  url.searchParams.set('tribe_filterbar_category_custom[0]', '253')
-  url.searchParams.set('tribe_filterbar_category_custom[1]', '230')
+  url.searchParams.set('categories', MOMI_SCREENING_CATEGORY_ID)
+  url.searchParams.set('start_date', start.toFormat('yyyy-MM-dd'))
+  url.searchParams.set('end_date', end.toFormat('yyyy-MM-dd'))
+  url.searchParams.set('per_page', String(MOMI_PAGE_SIZE))
+  url.searchParams.set('page', String(page))
 
   return url.toString()
 }
 
-function unfoldIcs(text: string): string {
-  return text.replace(/\r?\n[ \t]/g, '')
-}
-
-function unescapeIcsText(value?: string): string {
-  const decoded = decodeHtmlEntities(value)
-    .replace(/\\n/g, '\n')
-    .replace(/\\,/g, ',')
-    .replace(/\\;/g, ';')
-    .replace(/\\\\/g, '\\')
-
-  return decoded.replace(/\u00a0/g, ' ')
-}
-
-function parseIcsDateTime(value?: string, tzid?: string): DateTime | null {
-  const cleaned = normalizeWhitespace(value)
-  if (!cleaned) return null
-
-  const zone = tzid || APP_TIMEZONE
-  const formats = [
-    "yyyyMMdd'T'HHmmss",
-    "yyyyMMdd'T'HHmm",
-  ]
-
-  for (const format of formats) {
-    const dt = DateTime.fromFormat(cleaned, format, { zone })
-    if (dt.isValid) {
-      return dt
+function parseApiJson(raw: string, sourceUrl: string): MomiApiResponse {
+  try {
+    const parsed = JSON.parse(raw) as MomiApiResponse
+    if (!Array.isArray(parsed.events)) {
+      throw new Error('response has no events array')
     }
-  }
-
-  if (/^\d{8}$/.test(cleaned)) {
-    const dt = DateTime.fromFormat(cleaned, 'yyyyMMdd', { zone }).startOf('day')
-    if (dt.isValid) {
-      return dt
-    }
-  }
-
-  return null
-}
-
-function parseIcsCategories(value?: string): string[] {
-  return unescapeIcsText(value)
-    .split(',')
-    .map((part) => cleanText(part))
-    .filter(Boolean)
-}
-
-function finalizeIcsEvent(current: {
-  uid?: string
-  url?: string
-  summary?: string
-  description?: string
-  categories?: string[]
-  attach?: string
-  dtstart?: string
-  dtstartTzid?: string
-}): IcsEvent | null {
-  const uid = cleanText(current.uid)
-  const sourceUrl = cleanText(current.url)
-  const movieTitle = cleanText(current.summary)
-  const dt = parseIcsDateTime(current.dtstart, current.dtstartTzid)
-  const categories = current.categories || []
-
-  if (!uid || !sourceUrl || !movieTitle || !dt) {
-    return null
-  }
-
-  if (!categories.some((category) => category.toLowerCase() === 'screening')) {
-    return null
-  }
-
-  return {
-    uid,
-    sourceUrl,
-    movieTitle,
-    shownTitle: movieTitle,
-    startTimeRaw: formatShowtimeRaw(dt.toJSDate()),
-    categories,
-    description: cleanText(unescapeIcsText(current.description)),
-    posterUrl: cleanText(current.attach) || undefined,
-  }
-}
-
-function parseIcsEvents(text: string): IcsEvent[] {
-  const rows: IcsEvent[] = []
-  const lines = unfoldIcs(text).split(/\r?\n/)
-  let current:
-    | {
-        uid?: string
-        url?: string
-        summary?: string
-        description?: string
-        categories?: string[]
-        attach?: string
-        dtstart?: string
-        dtstartTzid?: string
-      }
-    | null = null
-
-  for (const line of lines) {
-    if (line === 'BEGIN:VEVENT') {
-      current = {}
-      continue
-    }
-
-    if (line === 'END:VEVENT') {
-      if (current) {
-        const row = finalizeIcsEvent(current)
-        if (row) {
-          rows.push(row)
-        }
-      }
-      current = null
-      continue
-    }
-
-    if (!current) continue
-
-    const separatorIndex = line.indexOf(':')
-    if (separatorIndex <= 0) continue
-
-    const rawKey = line.slice(0, separatorIndex)
-    const value = line.slice(separatorIndex + 1)
-    const baseKey = rawKey.split(';', 1)[0]
-
-    if (baseKey === 'DTSTART') {
-      current.dtstart = value
-      const tzidMatch = rawKey.match(/TZID=([^;:]+)/i)
-      current.dtstartTzid = tzidMatch?.[1] || APP_TIMEZONE
-      continue
-    }
-
-    switch (baseKey) {
-      case 'UID':
-        current.uid = value
-        break
-      case 'URL':
-        current.url = value
-        break
-      case 'SUMMARY':
-        current.summary = value
-        break
-      case 'DESCRIPTION':
-        current.description = value
-        break
-      case 'CATEGORIES':
-        current.categories = parseIcsCategories(value)
-        break
-      case 'ATTACH':
-        current.attach = value
-        break
-      default:
-        break
-    }
-  }
-
-  return rows
-}
-
-function parseDirectorText(text?: string): string | undefined {
-  const cleaned = cleanText(text)
-  if (!cleaned) return undefined
-
-  const match = cleaned.match(/Dir\.\s+(.+?)\.\s+(?:18|19|20)\d{2}\b/i)
-  return match?.[1] ? cleanText(match[1]) : undefined
-}
-
-function buildOverview(description?: string): string | undefined {
-  const cleaned = unescapeIcsText(description)
-  if (!cleaned) return undefined
-
-  const paragraphs = cleaned
-    .split(/\n+/)
-    .map((line) => cleanText(line))
-    .filter(Boolean)
-    .filter((line) => !/^Tickets:/i.test(line))
-    .filter((line) => !/^Order tickets\./i.test(line))
-
-  if (!paragraphs.length) return undefined
-
-  return paragraphs.join('\n\n')
-}
-
-function extractTicketUrl(markdown: string): string | undefined {
-  const linkPattern = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g
-  const links = [...markdown.matchAll(linkPattern)].map((match) => ({
-    label: cleanText(match[1].replace(/[*_`]/g, '')),
-    url: cleanText(match[2]),
-  }))
-
-  const preferred = links.find((link) => {
-    return (
-      /order tickets|purchase tickets|reserve tickets|free with rsvp|rsvp/i.test(
-        link.label
-      ) ||
-      TICKET_URL_PATTERNS.some((pattern) => pattern.test(link.url))
+    return parsed
+  } catch (error) {
+    throw new Error(
+      `[momi] Invalid events API response from ${sourceUrl}: ${
+        error instanceof Error ? error.message : String(error)
+      }`
     )
-  })
-
-  return preferred?.url || undefined
+  }
 }
 
-function extractLocation(markdown: string): string | undefined {
-  const match = markdown.match(/^###\s+Location:\s+(.+)$/m)
+function htmlToText(html?: string): string {
+  if (!html) return ''
+  return cleanText(cheerio.load(`<body>${html}</body>`)('body').text())
+}
+
+function extractTicketUrl(event: MomiApiEvent): string | undefined {
+  const website = cleanText(event.website)
+  if (website) return website
+
+  const $ = cheerio.load(`<body>${event.description || ''}</body>`)
+  const ticketLink = $('a[href]')
+    .filter((_, element) => {
+      const href = cleanText($(element).attr('href'))
+      const label = cleanText($(element).text())
+      return (
+        /order tickets|purchase tickets|buy tickets|reserve|rsvp/i.test(label) ||
+        /altru\d+\.sky\.blackbaud\.com|docs\.google\.com\/forms|forms\.gle\//i.test(
+          href
+        )
+      )
+    })
+    .first()
+
+  return cleanText(ticketLink.attr('href')) || undefined
+}
+
+function parseDirectorText(text: string): string | undefined {
+  const match = text.match(/\bDir\.\s+(.+?)\.\s+(?:18|19|20)\d{2}\b/i)
   return match?.[1] ? cleanText(match[1]) : undefined
 }
 
-function buildSourceShowtimeId(uid: string, ticketUrl?: string): string {
-  if (ticketUrl) {
-    try {
-      const parsed = new URL(ticketUrl)
-      for (const param of ['txobjid', 'occ_id', 'event_id', 'id']) {
-        const value = parsed.searchParams.get(param)
-        if (value) {
-          return `momi_${param}_${value}`
-        }
-      }
-    } catch {
-      return `momi_uid_${uid}`
-    }
-  }
-
-  return `momi_uid_${uid}`
-}
-
-function looksLikeProgram(event: IcsEvent): boolean {
-  const title = event.movieTitle.toLowerCase()
-  const description = cleanText(event.description).toLowerCase()
-
+function looksLikeProgram(title: string, description: string): boolean {
+  const text = `${title}\n${description}`.toLowerCase()
   return (
-    title.includes('opening night') ||
-    title.includes('double feature') ||
-    title.includes('festival') ||
-    title.includes('shorts') ||
-    title.includes('program') ||
-    description.includes('festival') ||
-    description.includes('discussion with filmmakers') ||
-    description.includes('free with rsvp')
+    text.includes('opening night') ||
+    text.includes('double feature') ||
+    text.includes('festival') ||
+    text.includes('shorts') ||
+    text.includes('program') ||
+    text.includes('discussion with filmmakers') ||
+    text.includes('free with rsvp')
   )
 }
 
-async function buildShowtimeFromIcsEvent(event: IcsEvent): Promise<ScrapedShowtime> {
-  const detailMarkdown = await fetchJinaContent(event.sourceUrl)
-  const ticketUrl = extractTicketUrl(detailMarkdown)
-  const locationText = extractLocation(detailMarkdown)
-  const metaSource = event.description || ''
-  const treatAsProgram = looksLikeProgram(event)
+export function mapMomiApiEvent(event: MomiApiEvent): ScrapedShowtime | null {
+  const eventId = Number(event.id)
+  const movieTitle = cleanText(event.title)
+  const sourceUrl = cleanText(event.url)
+  const startTimeRaw = cleanText(event.start_date)
+  const categories = event.categories || []
+  const isScreening = categories.some(
+    (category) =>
+      category.id === Number(MOMI_SCREENING_CATEGORY_ID) ||
+      cleanText(category.slug).toLowerCase() === 'screening'
+  )
+
+  if (!Number.isFinite(eventId) || !movieTitle || !sourceUrl || !startTimeRaw) {
+    return null
+  }
+  if (!isScreening) return null
+
+  const description = htmlToText(event.description)
+  const overview = htmlToText(event.excerpt) || description || undefined
+  const treatAsProgram = looksLikeProgram(movieTitle, description)
 
   return {
-    movieTitle: event.movieTitle,
-    shownTitle: event.shownTitle,
-    startTimeRaw: event.startTimeRaw,
-    ticketUrl,
-    sourceUrl: event.sourceUrl,
-    rawFormat: treatAsProgram ? undefined : parseFormat(metaSource),
-    sourceShowtimeId: buildSourceShowtimeId(event.uid, ticketUrl),
-    directorText: treatAsProgram ? undefined : parseDirectorText(metaSource),
-    releaseYear: treatAsProgram ? undefined : parseYear(metaSource),
-    runtimeMinutes: treatAsProgram ? undefined : parseRuntimeMinutes(metaSource),
-    overview:
-      buildOverview(event.description) ||
-      (locationText ? `Location: ${locationText}` : undefined),
-    posterUrl: event.posterUrl,
+    movieTitle,
+    shownTitle: movieTitle,
+    startTimeRaw,
+    ticketUrl: extractTicketUrl(event),
+    sourceUrl,
+    rawFormat: treatAsProgram ? undefined : parseFormat(description),
+    sourceShowtimeId: `momi_event_${eventId}`,
+    directorText: treatAsProgram ? undefined : parseDirectorText(description),
+    releaseYear: treatAsProgram ? undefined : parseYear(description),
+    runtimeMinutes: treatAsProgram ? undefined : parseRuntimeMinutes(description),
+    overview,
+    posterUrl:
+      event.image && typeof event.image === 'object'
+        ? cleanText(event.image.url) || undefined
+        : undefined,
   }
 }
 
-export async function scrapeMomiShowtimes(
-  config: TheaterAdapterConfig
-): Promise<ScrapedShowtime[]> {
-  const listUrl = buildIcsListUrl(config.sourceUrl)
-  const icsText = await fetchJinaContent(listUrl)
-  const events = parseIcsEvents(icsText)
+export function parseMomiApiResponse(raw: string, sourceUrl = MOMI_EVENTS_API_URL) {
+  const response = parseApiJson(raw, sourceUrl)
+  return {
+    rows: (response.events || [])
+      .map(mapMomiApiEvent)
+      .filter((row): row is ScrapedShowtime => Boolean(row)),
+    totalPages: Math.max(1, Number(response.total_pages) || 1),
+  }
+}
 
+export async function scrapeMomiShowtimes(): Promise<ScrapedShowtime[]> {
   const rows: ScrapedShowtime[] = []
-  let detailSucceeded = 0
-  let detailFailed = 0
+  const seen = new Set<string>()
+  let page = 1
+  let totalPages = 1
 
-  for (const event of events) {
-    try {
-      rows.push(await buildShowtimeFromIcsEvent(event))
-      detailSucceeded += 1
-    } catch (error) {
-      detailFailed += 1
+  do {
+    const apiUrl = buildApiUrl(page)
+    const raw = await fetchJinaContent(apiUrl)
+    const parsed = parseMomiApiResponse(raw, apiUrl)
+    totalPages = parsed.totalPages
 
-      console.warn(
-        `[momi] detail fallback failed for ${event.sourceUrl}: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      )
-
-      const metaSource = event.description || ''
-      const treatAsProgram = looksLikeProgram(event)
-
-      rows.push({
-        movieTitle: event.movieTitle,
-        shownTitle: event.shownTitle,
-        startTimeRaw: event.startTimeRaw,
-        sourceUrl: event.sourceUrl,
-        rawFormat: treatAsProgram ? undefined : parseFormat(metaSource),
-        sourceShowtimeId: buildSourceShowtimeId(event.uid),
-        directorText: treatAsProgram ? undefined : parseDirectorText(metaSource),
-        releaseYear: treatAsProgram ? undefined : parseYear(metaSource),
-        runtimeMinutes: treatAsProgram ? undefined : parseRuntimeMinutes(metaSource),
-        overview: buildOverview(event.description),
-        posterUrl: event.posterUrl,
-      })
+    for (const row of parsed.rows) {
+      const key = row.sourceShowtimeId || `${row.movieTitle}__${row.startTimeRaw}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      rows.push(row)
     }
+
+    page += 1
+  } while (page <= totalPages)
+
+  if (rows.length === 0) {
+    throw new Error('[momi] Official events API returned no screening showtimes')
   }
 
   console.log(
-    `[momi] ICS events parsed: ${events.length}; detail enrichment succeeded: ${detailSucceeded}; detail enrichment failed: ${detailFailed}`
+    `[momi] Official events API parsed ${rows.length} screening showtimes across ${totalPages} page(s)`
   )
 
   return rows

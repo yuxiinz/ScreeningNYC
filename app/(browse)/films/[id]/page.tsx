@@ -19,8 +19,6 @@ import {
   cleanDirectorText,
   getReleaseYear,
 } from '@/lib/movie/display'
-import { syncMovieDirectorsFromTmdbId } from '@/lib/movie/relations'
-import { TmdbApiKeyMissingError } from '@/lib/tmdb/client'
 import { getMovieStatesForUser } from '@/lib/user-movies/service'
 import {
   formatDateKeyInAppTimezone,
@@ -96,18 +94,7 @@ export default async function MovieDetailPage({
 
   if (!movie) return notFound()
 
-  let peopleLinks = await getMovieDirectorPeople(movieId)
-
-  if (movie.tmdbId && peopleLinks.length === 0) {
-    try {
-      await syncMovieDirectorsFromTmdbId(movie.id, movie.tmdbId)
-      peopleLinks = await getMovieDirectorPeople(movieId)
-    } catch (error) {
-      if (!(error instanceof TmdbApiKeyMissingError)) {
-        throw error
-      }
-    }
-  }
+  const peopleLinks = await getMovieDirectorPeople(movieId)
 
   const currentUserId = await currentUserIdPromise
   const movieStates = await getMovieStatesForUser(currentUserId, [movie.id])
