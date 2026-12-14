@@ -13,7 +13,7 @@ import { FREE_TICKET_SENTINEL } from '../../showtime/ticket'
 
 const FLC_BASE_URL = 'https://www.filmlinc.org'
 const DEFAULT_FLC_SHOWTIMES_URL = 'https://api.filmlinc.org/showtimes'
-const DEFAULT_FLC_GRAPHQL_URL = 'https://api.filmlinc.org/wordpress/graphql'
+const FLC_GRAPHQL_URL = 'https://api.filmlinc.org/wordpress/graphql'
 
 const API_HEADERS = {
   'User-Agent':
@@ -329,27 +329,19 @@ async function fetchFlcFilmDetail(slug: string): Promise<FlcFilmDetail | null> {
   const cleanedSlug = textOf(slug)
   if (!cleanedSlug) return null
 
-  try {
-    const response = await fetchJson<FlcGraphQlResponse>(
-      process.env.FLC_GRAPHQL_URL || DEFAULT_FLC_GRAPHQL_URL,
-      {
-        jsonBody: {
-          query: FLC_FILM_DETAIL_QUERY,
-          variables: {
-            id: `/films/${cleanedSlug}/`,
-          },
-        },
-        timeout: 20000,
-        headers: GRAPHQL_HEADERS,
-      }
-    )
+  const response = await fetchJson<FlcGraphQlResponse>(FLC_GRAPHQL_URL, {
+    jsonBody: {
+      query: FLC_FILM_DETAIL_QUERY,
+      variables: {
+        id: `/films/${cleanedSlug}/`,
+      },
+    },
+    timeout: 20000,
+    headers: GRAPHQL_HEADERS,
+  })
 
-    const detail = response.data?.data?.contentNode
-    return detail || null
-  } catch (error) {
-    console.error(`[flc] detail fetch failed for slug "${cleanedSlug}":`, error)
-    return null
-  }
+  // An unknown slug comes back as a null node, not an HTTP error.
+  return response.data?.data?.contentNode || null
 }
 
 export async function scrapeFlcShowtimes(

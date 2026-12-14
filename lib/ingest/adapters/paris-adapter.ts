@@ -1,9 +1,9 @@
 import * as cheerio from 'cheerio'
 import { DateTime } from 'luxon'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
-import { HttpError, fetchJson } from '@/lib/http/server-fetch'
+import { fetchJson } from '@/lib/http/server-fetch'
 import { dedupeByKeys } from '../core/collection'
-import { fetchHtml } from '../core/http'
+import { fetchHtml, isMissingPageError } from '../core/http'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
 import { buildAbsoluteUrl } from '../core/url'
 import { APP_TIMEZONE } from '../../timezone'
@@ -703,7 +703,7 @@ export async function scrapeParisShowtimes(
         return { url, html: await fetchHtml(url) }
       } catch (error) {
         // The site's own listings link to some pages that no longer exist.
-        if (error instanceof HttpError && error.status === 404) return null
+        if (isMissingPageError(error)) return null
         throw error
       }
     }

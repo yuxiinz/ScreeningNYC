@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio'
 import { DateTime } from 'luxon'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
-import { fetchHtml } from '../core/http'
+import { fetchHtml, isMissingPageError } from '../core/http'
 import { fetchJson } from '@/lib/http/server-fetch'
 import { parseFormat, parseRuntimeMinutes, parseYear } from '../core/meta'
 import { parseScreeningTitle } from '../core/screening-title'
@@ -517,8 +517,8 @@ async function collectSeriesMovieUrls(theater: {
 
         movieUrls.add(canonical)
       })
-    } catch {
-      // skip one-off detail page failures; API path remains primary source.
+    } catch (error) {
+      if (!isMissingPageError(error)) throw error
     }
   }
 
@@ -612,29 +612,29 @@ export async function scrapeNitehawkShowtimes(
   // Read all series details and backfill any movie pages not present in API rows.
   // This catches edge cases where editorial pages publish first and API lag exists.
   let supplementalRows: ScrapedShowtime[] = []
-  try {
-    const seriesMovieUrls = await collectSeriesMovieUrls(theater)
-    const apiMovieUrls = new Set(rowsFromApi.map((row) => toCanonicalUrl(row.sourceUrl)))
-    const missingMovieUrls = seriesMovieUrls.filter(
-      (url) => !apiMovieUrls.has(toCanonicalUrl(url))
-    )
+  const seriesMovieUrls = await collectSeriesMovieUrls(theater)
+  const apiMovieUrls = new Set(rowsFromApi.map((row) => toCanonicalUrl(row.sourceUrl)))
+  const missingMovieUrls = seriesMovieUrls.filter(
+    (url) => !apiMovieUrls.has(toCanonicalUrl(url))
+  )
 
-    for (const movieUrl of missingMovieUrls) {
-      try {
-        const html = await fetchHtml(movieUrl)
-        const parsed = parseMovieDetailShowtimes({
-          html,
-          movieUrl,
-          nowEpochSeconds,
-        })
+  for (const movieUrl of missingMovieUrls) {
+    let html: string
 
-        supplementalRows = supplementalRows.concat(parsed)
-      } catch {
-        // continue collecting from remaining pages
-      }
+    try {
+      html = await fetchHtml(movieUrl)
+    } catch (error) {
+      if (!isMissingPageError(error)) throw error
+      continue
     }
-  } catch {
-    // continue with API data only if series traversal fails
+
+    supplementalRows = supplementalRows.concat(
+      parseMovieDetailShowtimes({
+        html,
+        movieUrl,
+        nowEpochSeconds,
+      })
+    )
   }
 
   const merged = dedupeRows(rowsFromApi.concat(supplementalRows))

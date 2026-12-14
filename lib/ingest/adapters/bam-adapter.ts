@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio'
 import type { AnyNode } from 'domhandler'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
 import { dedupeByKeys } from '../core/collection'
-import { fetchHtml } from '../core/http'
+import { fetchHtml, isMissingPageError } from '../core/http'
 import { fetchJson } from '@/lib/http/server-fetch'
 import { parseFormat, parseRuntimeMinutes, parseYear } from '../core/meta'
 import { buildAbsoluteUrl } from '../core/url'
@@ -407,43 +407,45 @@ function parseJsonLdShowtimes(
     const rawJson = $(element).contents().text()
     if (!cleanText(rawJson)) return
 
+    let parsed: { graph?: BamJsonLdEvent[] }
+
     try {
-      const parsed = JSON.parse(rawJson) as {
-        graph?: BamJsonLdEvent[]
-      }
-
-      const events = (parsed.graph || []).filter((item) =>
-        hasEventType(item?.['@type'])
+      parsed = JSON.parse(rawJson)
+    } catch (error) {
+      throw new Error(
+        `[bam] Invalid JSON-LD on ${detailUrl}: ${error instanceof Error ? error.message : String(error)}`
       )
+    }
 
-      for (const event of events) {
-        const startDate = cleanText(event.startDate)
-        if (!startDate) continue
+    const events = (parsed.graph || []).filter((item) =>
+      hasEventType(item?.['@type'])
+    )
 
-        const offeredUrl = parseOffersUrl(event.offers)
-        const ticketUrl =
-          offeredUrl || (meta.isFreeAdmission ? FREE_TICKET_SENTINEL : undefined)
+    for (const event of events) {
+      const startDate = cleanText(event.startDate)
+      if (!startDate) continue
 
-        rows.push({
-          movieTitle: meta.movieTitle,
-          shownTitle: meta.shownTitle,
-          startTimeRaw: startDate,
-          ticketUrl,
-          sourceUrl: detailUrl,
-          rawFormat: meta.rawFormat,
-          sourceShowtimeId: extractSourceShowtimeId(ticketUrl),
-          directorText: meta.directorText,
-          releaseYear: meta.releaseYear,
-          runtimeMinutes: meta.runtimeMinutes,
-          overview: meta.overview,
-          posterUrl: meta.posterUrl,
-          tmdbTitleCandidates: meta.tmdbTitleCandidates,
-          preferMovieTitleForDisplay: meta.preferMovieTitleForDisplay,
-          matchedMovieTitleHint: meta.matchedMovieTitleHint,
-        })
-      }
-    } catch {
-      return
+      const offeredUrl = parseOffersUrl(event.offers)
+      const ticketUrl =
+        offeredUrl || (meta.isFreeAdmission ? FREE_TICKET_SENTINEL : undefined)
+
+      rows.push({
+        movieTitle: meta.movieTitle,
+        shownTitle: meta.shownTitle,
+        startTimeRaw: startDate,
+        ticketUrl,
+        sourceUrl: detailUrl,
+        rawFormat: meta.rawFormat,
+        sourceShowtimeId: extractSourceShowtimeId(ticketUrl),
+        directorText: meta.directorText,
+        releaseYear: meta.releaseYear,
+        runtimeMinutes: meta.runtimeMinutes,
+        overview: meta.overview,
+        posterUrl: meta.posterUrl,
+        tmdbTitleCandidates: meta.tmdbTitleCandidates,
+        preferMovieTitleForDisplay: meta.preferMovieTitleForDisplay,
+        matchedMovieTitleHint: meta.matchedMovieTitleHint,
+      })
     }
   })
 
@@ -550,9 +552,9 @@ export async function scrapeBamShowtimes(
   const rows: ScrapedShowtime[] = []
 
   for (const result of settled) {
-    if (result.status !== 'fulfilled') {
-      console.error('[bam] detail parse failed:', result.reason)
-      continue
+    if (result.status === 'rejected') {
+      if (isMissingPageError(result.reason)) continue
+      throw result.reason
     }
 
     rows.push(...result.value)

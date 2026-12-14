@@ -33,6 +33,10 @@ export type TheaterDefinition = {
   latitude: number
   longitude: number
   scrape: (config: TheaterAdapterConfig) => Promise<ScrapedShowtime[]>
+  // Zero scraped showtimes normally means a broken scraper, so the run fails
+  // and keeps existing showtimes. Set this only when the adapter validates the
+  // source response, so that zero really means "no screenings scheduled".
+  emptyScheduleIsValid?: boolean
 }
 
 export const THEATERS: TheaterDefinition[] = [
@@ -218,13 +222,14 @@ export const THEATERS: TheaterDefinition[] = [
     slug: 'japansociety',
     name: 'Japan Society',
     sourceName: 'japansociety',
-    sourceUrl:
-      'https://japansociety.org/wp-json/events/v1/data?events_categories=9127&limit=120',
+    sourceUrl: 'https://japansociety.org/wp-json/events/v1/data?limit=120',
     officialSiteUrl: 'https://japansociety.org/film/',
     address: '333 East 47th Street, New York, NY 10017',
     latitude: 40.7525569,
     longitude: -73.9682461,
     scrape: scrapeJapanSocietyShowtimes,
+    // Film is one of many event types there; months without films are normal.
+    emptyScheduleIsValid: true,
   },
 ]
 

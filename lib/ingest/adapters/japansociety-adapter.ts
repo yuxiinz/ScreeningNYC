@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
 import { dedupeByKeys } from '../core/collection'
-import { fetchHtml } from '../core/http'
+import { fetchHtml, isMissingPageError } from '../core/http'
 import { parseFormat, parseRuntimeMinutes, parseYear } from '../core/meta'
 import { parseScreeningTitle } from '../core/screening-title'
 import {
@@ -14,8 +14,10 @@ import { buildAbsoluteUrl, pickFirstAbsoluteUrl } from '../core/url'
 import { fetchJson } from '@/lib/http/server-fetch'
 
 const JAPAN_SOCIETY_BASE_URL = 'https://japansociety.org'
-const DEFAULT_JAPAN_SOCIETY_API_URL =
-  'https://japansociety.org/wp-json/events/v1/data?events_categories=9127&limit=120'
+const DEFAULT_JAPAN_SOCIETY_API_URL = 'https://japansociety.org/wp-json/events/v1/data?limit=120'
+// "Film" in Japan Society's events_categories taxonomy (data-term-ids on
+// japansociety.org/film). The API no longer filters by category itself.
+const JAPAN_SOCIETY_FILM_CATEGORY_ID = 9127
 
 const API_HEADERS = {
   'User-Agent':
@@ -38,8 +40,11 @@ type JapanSocietyMultiDayEvent = {
 }
 
 type JapanSocietyEvent = {
-  id?: number
+  id?: number | string
   title?: string
+  terms?: {
+    events_categories?: Array<{ id?: number }>
+  }
   permalink?: string
   imgSet?: {
     mobile?: string
@@ -370,19 +375,35 @@ function extractOccurrenceRows(event: JapanSocietyEvent): JapanSocietyEventTime[
 }
 
 function buildSourceShowtimeId(
-  sourceEventId: number,
+  sourceEventId: number | string,
   occurrence: JapanSocietyEventTime
 ): string {
   return `${sourceEventId}__${textOf(occurrence.date)}__${textOf(occurrence.time_start)}`
 }
 
-async function fetchJapanSocietyEvents(sourceUrl: string): Promise<JapanSocietyEvent[]> {
-  const response = await fetchJson<JapanSocietyEvent[]>(sourceUrl, {
+// The adapter may legitimately return no rows (see theaters.ts), so an
+// unexpected payload must fail instead of reading as "no films".
+export function selectJapanSocietyFilmEvents(payload: unknown): JapanSocietyEvent[] {
+  const events = (payload as { events?: unknown } | null)?.events
+
+  if (!Array.isArray(events)) {
+    throw new Error('[japansociety] Unexpected events API response: no events array')
+  }
+
+  return (events as JapanSocietyEvent[]).filter((event) =>
+    (event.terms?.events_categories || []).some(
+      (category) => category.id === JAPAN_SOCIETY_FILM_CATEGORY_ID
+    )
+  )
+}
+
+async function fetchJapanSocietyFilmEvents(sourceUrl: string): Promise<JapanSocietyEvent[]> {
+  const response = await fetchJson<unknown>(sourceUrl, {
     timeout: 20000,
     headers: API_HEADERS,
   })
 
-  return Array.isArray(response.data) ? response.data : []
+  return selectJapanSocietyFilmEvents(response.data)
 }
 
 async function scrapeJapanSocietyEvent(
@@ -414,7 +435,7 @@ async function scrapeJapanSocietyEvent(
     const detailHtml = await fetchHtml(sourceUrl)
     detail = extractDetailEnrichment(detailHtml, sourceUrl, shownTitle, posterUrl)
   } catch (error) {
-    console.error('[japansociety] detail fetch failed:', sourceUrl, error)
+    if (!isMissingPageError(error)) throw error
   }
 
   return occurrences.map((occurrence) => ({
@@ -448,7 +469,7 @@ export async function scrapeJapanSocietyShowtimes(
 ): Promise<ScrapedShowtime[]> {
   const sourceUrl =
     textOf(config.sourceUrl) || DEFAULT_JAPAN_SOCIETY_API_URL
-  const events = await fetchJapanSocietyEvents(sourceUrl)
+  const events = await fetchJapanSocietyFilmEvents(sourceUrl)
   const settled = await Promise.allSettled(
     events.map((event) => scrapeJapanSocietyEvent(event))
   )
@@ -456,10 +477,7 @@ export async function scrapeJapanSocietyShowtimes(
   const rows: ScrapedShowtime[] = []
 
   for (const result of settled) {
-    if (result.status !== 'fulfilled') {
-      console.error('[japansociety] event scrape failed:', result.reason)
-      continue
-    }
+    if (result.status === 'rejected') throw result.reason
 
     rows.push(...result.value)
   }

@@ -228,7 +228,7 @@ export async function ingestTheater(
   })
   log(`Scraped ${scraped.length} raw showtimes in ${Date.now() - scrapeStartedAt}ms`)
 
-  if (scraped.length === 0) {
+  if (scraped.length === 0 && !theater.emptyScheduleIsValid) {
     throw new Error(
       `[${theater.slug}] Scraper returned zero showtimes; existing showtimes were left unchanged`
     )
@@ -269,7 +269,7 @@ export async function ingestTheater(
 
   const parsedCount = parsedShowtimes.length + dedupedCount
 
-  if (parsedCount === 0) {
+  if (scraped.length > 0 && parsedCount === 0) {
     throw new Error(
       `[${theater.slug}] None of the ${scraped.length} scraped showtimes had a parseable start time; existing showtimes were left unchanged`
     )

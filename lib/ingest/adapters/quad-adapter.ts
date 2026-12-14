@@ -2,7 +2,7 @@
 
 import * as cheerio from 'cheerio'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
-import { fetchHtml } from '../core/http'
+import { fetchHtml, isMissingPageError } from '../core/http'
 import { cleanText, normalizeWhitespace } from '../core/text'
 import { buildAbsoluteUrl } from '../core/url'
 import { parseCommaSeparatedMeta, parseYear } from '../core/meta'
@@ -241,7 +241,8 @@ export async function scrapeQuadCinemaShowtimes(
         const detailHtml = await fetchHtml(item.filmUrl)
         detail = parseDetailPage(detailHtml, item.filmUrl, item.movieTitle)
         detailCache.set(item.filmUrl, detail)
-      } catch {
+      } catch (error) {
+        if (!isMissingPageError(error)) throw error
         detail = {
           sourceMovieId: safeSlugFromFilmUrl(item.filmUrl),
           title: item.movieTitle,

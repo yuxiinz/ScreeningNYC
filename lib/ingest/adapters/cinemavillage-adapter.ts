@@ -4,6 +4,7 @@ import * as cheerio from 'cheerio'
 import { DateTime } from 'luxon'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
 import { fetchText } from '@/lib/http/server-fetch'
+import { isMissingPageError } from '../core/http'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
 import { buildAbsoluteUrl } from '../core/url'
 import { parseRuntimeMinutes, parseYear } from '../core/meta'
@@ -77,17 +78,13 @@ function buildCookieHeader(setCookieHeader: unknown): string | undefined {
 }
 
 async function initCinemaVillageSession(): Promise<CinemaVillageSession> {
-  try {
-    const response = await fetchText(`${CINEMA_VILLAGE_BASE_URL}/`, {
-      timeout: 20000,
-      headers: CINEMA_VILLAGE_HEADERS,
-    })
+  const response = await fetchText(`${CINEMA_VILLAGE_BASE_URL}/`, {
+    timeout: 20000,
+    headers: CINEMA_VILLAGE_HEADERS,
+  })
 
-    return {
-      cookie: buildCookieHeader(response.setCookie),
-    }
-  } catch {
-    return {}
+  return {
+    cookie: buildCookieHeader(response.setCookie),
   }
 }
 
@@ -388,7 +385,7 @@ export async function scrapeCinemaVillageShowtimes(
           listing.shownTitle
         )
       } catch (error) {
-        console.error('[cinemavillage] detail fetch failed:', listing.sourceUrl, error)
+        if (!isMissingPageError(error)) throw error
         detail = null
       }
 

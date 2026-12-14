@@ -54,5 +54,9 @@
     "playwright-core": "^1.60.0",
     "tailwindcss": "^4",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "effect": "^3.22.6",
+    "css-what": "^8.1.0"
   }
 }

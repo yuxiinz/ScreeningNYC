@@ -2,7 +2,7 @@
 
 import * as cheerio from 'cheerio'
 import type { ScrapedShowtime } from './types'
-import { fetchHtml } from '../core/http'
+import { fetchHtml, isMissingPageError } from '../core/http'
 import {
   cleanText,
   decodeHtmlEntities,
@@ -348,9 +348,9 @@ async function scrapeIfcRaw(): Promise<IfcIngestResult> {
   const showtimes: RawShowtime[] = []
 
   for (const result of settled) {
-    if (result.status !== 'fulfilled') {
-      console.error('IFC detail parse failed:', result.reason)
-      continue
+    if (result.status === 'rejected') {
+      if (isMissingPageError(result.reason)) continue
+      throw result.reason
     }
 
     const { movie, showtimes: pageShowtimes } = result.value

@@ -4,7 +4,7 @@ import * as cheerio from 'cheerio'
 import type { AnyNode } from 'domhandler'
 import { DateTime } from 'luxon'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
-import { fetchHtml } from '../core/http'
+import { fetchHtml, isMissingPageError } from '../core/http'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
 import { buildAbsoluteUrl } from '../core/url'
 import { parseRuntimeMinutes, parseYear } from '../core/meta'
@@ -611,7 +611,7 @@ export async function scrapeSpectacleShowtimes(
           anchorIndex.get(item.baseUrl) || new Set<string>()
         )
       } catch (error) {
-        console.error('[spectacle] detail fetch failed:', item.baseUrl, error)
+        if (!isMissingPageError(error)) throw error
         detail = null
       }
 
