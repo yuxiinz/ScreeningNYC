@@ -64,7 +64,6 @@ network (not billed as egress).
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ✓ | | |
 | `CRON_SECRET` | ✓ | ✓ | |
 | `REVALIDATE_BASE_URL` = public URL of `web` | | ✓ | |
-| `PARIS_VISTA_USERNAME`, `PARIS_VISTA_PASSWORD`, `PARIS_VISTA_CLIENT_ID` | | ✓ | |
 
 `ingest` calls `POST {REVALIDATE_BASE_URL}/api/cache/revalidate` with
 `CRON_SECRET` after every run so new showtimes reach the public pages. Before

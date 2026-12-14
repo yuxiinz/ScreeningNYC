@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio'
 import { DateTime } from 'luxon'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
-import { fetchJson } from '@/lib/http/server-fetch'
+import { HttpError, fetchJson } from '@/lib/http/server-fetch'
 import { dedupeByKeys } from '../core/collection'
 import { fetchHtml } from '../core/http'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
@@ -16,16 +16,6 @@ const LISTING_URLS = [
 
 const DETAIL_FETCH_CONCURRENCY = 6
 const VISTA_FETCH_CONCURRENCY = 4
-
-const VISTA_AUTH_URL =
-  process.env.PARIS_VISTA_AUTH_URL || 'https://auth.moviexchange.com/connect/token'
-const VISTA_API_BASE =
-  process.env.PARIS_VISTA_API_BASE ||
-  'https://digital-api.paristheaternyc.com/ocapi/v1'
-const VISTA_SITE_ID = process.env.PARIS_VISTA_SITE_ID || '2001'
-const VISTA_USERNAME = process.env.PARIS_VISTA_USERNAME
-const VISTA_PASSWORD = process.env.PARIS_VISTA_PASSWORD
-const VISTA_CLIENT_ID = process.env.PARIS_VISTA_CLIENT_ID
 
 type ParisEventRow = {
   eventDate: string
@@ -58,14 +48,8 @@ type ParisFilm = {
   events: ParisEventRow[]
 }
 
-type VistaTokenResponse = {
-  access_token?: string
-}
-
-type VistaScreeningDatesResponse = {
-  filmScreeningDates?: Array<{
-    businessDate?: string
-  }>
+type ParisShowtimeDatesResponse = {
+  datesByFilm?: Record<string, string[]>
 }
 
 type VistaShowtime = {
@@ -475,87 +459,34 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
-// Regular Paris showtimes only exist in Vista; without a token the scrape
-// would silently contain special events only, so both cases fail loudly.
-async function fetchVistaAccessToken(): Promise<string> {
-  if (!VISTA_USERNAME || !VISTA_PASSWORD || !VISTA_CLIENT_ID) {
-    throw new Error(
-      'Paris Vista credentials are missing (PARIS_VISTA_USERNAME, PARIS_VISTA_PASSWORD, PARIS_VISTA_CLIENT_ID)'
-    )
-  }
-
-  const body = new URLSearchParams({
-    grant_type: 'password',
-    username: VISTA_USERNAME,
-    password: VISTA_PASSWORD,
-    client_id: VISTA_CLIENT_ID,
-  })
-
-  const response = await fetchJson<VistaTokenResponse>(
-    VISTA_AUTH_URL,
-    {
-      body: body.toString(),
-      timeout: 20000,
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-    }
+// Regular showtimes come from the public endpoints the Paris site itself
+// calls in the browser (Vista data, no credentials).
+async function fetchVistaScreeningDates(): Promise<string[]> {
+  const response = await fetchJson<ParisShowtimeDatesResponse>(
+    `${PARIS_BASE_URL}/api/showtime-dates`,
+    { timeout: 20000 }
   )
 
-  const token = cleanText(response.data?.access_token)
+  const dates = Object.values(response.data.datesByFilm || {})
+    .flat()
+    .map((date) => cleanText(date))
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
 
-  if (!token) {
-    throw new Error('Paris Vista token response did not include an access token')
-  }
-
-  return token
-}
-
-async function fetchVistaScreeningDates(token: string): Promise<string[]> {
-  try {
-    const response = await fetchJson<VistaScreeningDatesResponse>(
-      `${VISTA_API_BASE}/film-screening-dates`,
-      {
-        timeout: 20000,
-        params: { siteIds: VISTA_SITE_ID },
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    )
-
-    const dates = (response.data.filmScreeningDates || [])
-      .map((item) => cleanText(item.businessDate))
-      .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
-
-    return [...new Set(dates)].sort()
-  } catch {
-    return []
-  }
+  return [...new Set(dates)].sort()
 }
 
 async function fetchVistaShowtimesByDate(
-  token: string,
   businessDate: string
-): Promise<VistaShowtimesByDateResponse | null> {
-  try {
-    const response = await fetchJson<VistaShowtimesByDateResponse>(
-      `${VISTA_API_BASE}/showtimes/by-business-date/${businessDate}`,
-      {
-        timeout: 20000,
-        params: { siteIds: VISTA_SITE_ID },
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    )
+): Promise<VistaShowtimesByDateResponse> {
+  const response = await fetchJson<VistaShowtimesByDateResponse>(
+    `${PARIS_BASE_URL}/api/showtimes/by-date`,
+    {
+      timeout: 20000,
+      params: { date: businessDate },
+    }
+  )
 
-    return response.data
-  } catch {
-    return null
-  }
+  return response.data
 }
 
 function buildVistaTicketUrl(showtimeId: string): string {
@@ -619,22 +550,18 @@ async function scrapeVistaShowtimes(
   filmByVistaId: Map<string, ParisFilm>,
   config: TheaterAdapterConfig
 ): Promise<ScrapedShowtime[]> {
-  const token = await fetchVistaAccessToken()
-
-  const dates = await fetchVistaScreeningDates(token)
+  const dates = await fetchVistaScreeningDates()
   if (dates.length === 0) return []
 
   const responses = await mapWithConcurrency(
     dates,
     VISTA_FETCH_CONCURRENCY,
-    async (date) => fetchVistaShowtimesByDate(token, date)
+    fetchVistaShowtimesByDate
   )
 
   const rows: ScrapedShowtime[] = []
 
   for (const response of responses) {
-    if (!response) continue
-
     const relatedFilms = new Map<string, VistaRelatedFilm>()
     for (const film of response.relatedData?.films || []) {
       const filmId = cleanText(film.id)
@@ -743,30 +670,26 @@ export async function scrapeParisShowtimes(
   const detailUrls = new Set<string>()
 
   for (const listingUrl of LISTING_URLS) {
-    try {
-      const html = await fetchHtml(listingUrl)
-      const scripts = extractScriptText(html)
-      const films = extractFilmsFromScripts(scripts, listingUrl)
-      const scriptDetailUrls = extractDetailUrlsFromScripts(scripts)
-      const anchorDetailUrls = extractDetailUrlsFromAnchors(html, listingUrl)
+    const html = await fetchHtml(listingUrl)
+    const scripts = extractScriptText(html)
+    const films = extractFilmsFromScripts(scripts, listingUrl)
+    const scriptDetailUrls = extractDetailUrlsFromScripts(scripts)
+    const anchorDetailUrls = extractDetailUrlsFromAnchors(html, listingUrl)
 
-      for (const film of films) {
-        const existing = filmMap.get(film.slug)
-        if (existing) {
-          filmMap.set(film.slug, mergeFilm(existing, film))
-        } else {
-          filmMap.set(film.slug, film)
-        }
-
-        if (film.detailUrl) detailUrls.add(film.detailUrl)
+    for (const film of films) {
+      const existing = filmMap.get(film.slug)
+      if (existing) {
+        filmMap.set(film.slug, mergeFilm(existing, film))
+      } else {
+        filmMap.set(film.slug, film)
       }
 
-      extractStandaloneEvents(scripts).forEach((event) => standaloneEvents.push(event))
-      scriptDetailUrls.forEach((url) => detailUrls.add(url))
-      anchorDetailUrls.forEach((url) => detailUrls.add(url))
-    } catch {
-      // Preserve partial ingestion if one listing fails.
+      if (film.detailUrl) detailUrls.add(film.detailUrl)
     }
+
+    extractStandaloneEvents(scripts).forEach((event) => standaloneEvents.push(event))
+    scriptDetailUrls.forEach((url) => detailUrls.add(url))
+    anchorDetailUrls.forEach((url) => detailUrls.add(url))
   }
 
   const detailUrlList = [...detailUrls]
@@ -776,17 +699,17 @@ export async function scrapeParisShowtimes(
     DETAIL_FETCH_CONCURRENCY,
     async (url) => {
       try {
-        const html = await fetchHtml(url)
-        return { url, html }
-      } catch {
-        return null
+        return { url, html: await fetchHtml(url) }
+      } catch (error) {
+        // The site's own listings link to some pages that no longer exist.
+        if (error instanceof HttpError && error.status === 404) return null
+        throw error
       }
     }
   )
 
   for (const page of detailPages) {
     if (!page) continue
-
     const scripts = extractScriptText(page.html)
     const films = extractFilmsFromScripts(scripts, page.url)
 
