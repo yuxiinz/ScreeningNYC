@@ -1,7 +1,7 @@
 'use client'
 /* eslint-disable @next/next/no-img-element */
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
 type PersonPhotoImageProps = {
   src: string
@@ -32,37 +32,30 @@ export default function PersonPhotoImage({
   alt,
   className,
 }: PersonPhotoImageProps) {
-  const [currentSrc, setCurrentSrc] = useState(() => normalizeSrc(src))
-  const imageRef = useRef<HTMLImageElement | null>(null)
+  // Remember which source failed instead of copying `src` into state, so a
+  // new `src` prop is shown immediately.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const requestedSrc = normalizeSrc(src)
+  const currentSrc = failedSrc === requestedSrc ? DEFAULT_FALLBACK_SRC : requestedSrc
 
-  useEffect(() => {
-    setCurrentSrc(normalizeSrc(src))
-  }, [src])
-
-  useEffect(() => {
-    const image = imageRef.current
-    if (!image || !image.complete || image.naturalWidth > 0) {
-      return
-    }
-
+  function markFailed() {
     if (currentSrc !== DEFAULT_FALLBACK_SRC) {
-      setCurrentSrc(DEFAULT_FALLBACK_SRC)
+      setFailedSrc(requestedSrc)
     }
-  }, [currentSrc])
+  }
 
   return (
     <img
-      ref={imageRef}
+      ref={(image) => {
+        // The image may have failed before hydration attached onError.
+        if (image?.complete && image.naturalWidth === 0) markFailed()
+      }}
       src={currentSrc}
       alt={alt}
       className={className}
       loading="lazy"
       decoding="async"
-      onError={() => {
-        if (currentSrc !== DEFAULT_FALLBACK_SRC) {
-          setCurrentSrc(DEFAULT_FALLBACK_SRC)
-        }
-      }}
+      onError={markFailed}
     />
   )
 }

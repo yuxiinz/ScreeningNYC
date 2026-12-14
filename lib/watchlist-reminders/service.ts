@@ -75,6 +75,7 @@ export type WatchlistReminderRunResult = {
   summaryEmailsSent: number
   directorSummaryCandidates: number
   directorSummaryEmailsSent: number
+  failedEmails: number
   skippedReason?: string
 }
 
@@ -296,6 +297,7 @@ async function sendReminderEmails<TItem>({
 }) {
   let emailsSent = 0
   let deliveredItems = 0
+  let failedEmails = 0
 
   for (const group of groups) {
     const email = buildEmail(group)
@@ -308,14 +310,21 @@ async function sendReminderEmails<TItem>({
       continue
     }
 
-    const resendMessageId = await sendEmail({
-      to: group.email,
-      subject: email.subject,
-      html: email.html,
-      text: email.text,
-    })
+    // One recipient's failure must not cost everyone after them today's email.
+    try {
+      const resendMessageId = await sendEmail({
+        to: group.email,
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+      })
 
-    await persistDeliveries(group, resendMessageId)
+      await persistDeliveries(group, resendMessageId)
+    } catch (error) {
+      failedEmails += 1
+      console.error(`[watchlist-reminders] Failed for user ${group.userId}:`, error)
+      continue
+    }
 
     emailsSent += 1
     deliveredItems += deliveredCount
@@ -324,6 +333,7 @@ async function sendReminderEmails<TItem>({
   return {
     emailsSent,
     deliveredItems,
+    failedEmails,
   }
 }
 
@@ -731,7 +741,8 @@ export async function runWatchlistReminderJob(
       summaryEmailsSent: 0,
       directorSummaryCandidates: 0,
       directorSummaryEmailsSent: 0,
-      skippedReason: 'Current America/New_York time is outside the noon reminder window.',
+      failedEmails: 0,
+      skippedReason: `Current ${APP_TIMEZONE} time is outside the noon reminder window.`,
     }
   }
 
@@ -768,6 +779,7 @@ export async function runWatchlistReminderJob(
       summaryEmailsSent: summaryResult.emailsSent,
       directorSummaryCandidates: countReminderGroups(directorGroups),
       directorSummaryEmailsSent: directorSummaryResult.emailsSent,
+      failedEmails: summaryResult.failedEmails + directorSummaryResult.failedEmails,
     }
   }
 
@@ -809,5 +821,6 @@ export async function runWatchlistReminderJob(
     summaryEmailsSent: 0,
     directorSummaryCandidates: 0,
     directorSummaryEmailsSent: 0,
+    failedEmails: transitionResult.failedEmails + directorTransitionResult.failedEmails,
   }
 }

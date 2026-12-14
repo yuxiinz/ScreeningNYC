@@ -244,10 +244,10 @@ Optional automation and production operations:
 
 ```env
 CRON_SECRET="..."
-REMINDER_BASE_URL="https://www.screeningnyc.com"
+REVALIDATE_BASE_URL="https://www.screeningnyc.com"  # ingest refreshes the public cache here; unset = skip
 ```
 
-The app also accepts `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `AUTH_URL`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, and `AUTH_RESEND_KEY` as fallbacks in the auth env helper.
+`APP_BASE_URL` and `AUTH_SECRET` are required; `APP_BASE_URL` is the public origin used in every emailed link.
 
 ## Common Commands
 

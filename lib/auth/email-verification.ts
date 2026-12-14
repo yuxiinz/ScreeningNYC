@@ -6,6 +6,9 @@ import { getAppBaseUrl } from './env'
 import { sendPasswordVerificationEmail } from './email'
 
 const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000
+// Registration and "resend" are public endpoints: without a cooldown anyone
+// could make us email an unverified address over and over.
+const EMAIL_VERIFICATION_COOLDOWN_MS = 60 * 1000
 
 function hashToken(token: string) {
   return crypto.createHash('sha256').update(token).digest('hex')
@@ -16,6 +19,18 @@ export async function issueEmailVerificationToken(user: {
   email: string
   name?: string | null
 }) {
+  const recentToken = await prisma.emailVerificationToken.findFirst({
+    where: {
+      userId: user.id,
+      createdAt: {
+        gt: new Date(Date.now() - EMAIL_VERIFICATION_COOLDOWN_MS),
+      },
+    },
+    select: { id: true },
+  })
+
+  if (recentToken) return
+
   const token = crypto.randomBytes(32).toString('hex')
   const tokenHash = hashToken(token)
   const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS)
@@ -42,8 +57,6 @@ export async function issueEmailVerificationToken(user: {
     name: user.name,
     verifyUrl,
   })
-
-  return { expiresAt }
 }
 
 export async function consumeEmailVerificationToken(token: string) {

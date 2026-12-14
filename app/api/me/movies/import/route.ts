@@ -1,3 +1,4 @@
+import { CsvError } from 'csv-parse/sync'
 import { NextResponse } from 'next/server'
 
 import {
@@ -5,7 +6,7 @@ import {
   buildUnauthorizedResponse,
   jsonError,
 } from '@/lib/api/route'
-import { AuthRequiredError, requireUserId } from '@/lib/auth/require-user-id'
+import { getCurrentUserId } from '@/lib/auth/require-user-id'
 import { importMoviesForUser } from '@/lib/user-movies/import'
 
 const MAX_CSV_CONTENT_LENGTH = 2_000_000
@@ -16,6 +17,12 @@ type MovieImportRequest = {
 }
 
 export async function POST(request: Request) {
+  const userId = await getCurrentUserId()
+
+  if (!userId) {
+    return buildUnauthorizedResponse()
+  }
+
   let body: MovieImportRequest
 
   try {
@@ -44,7 +51,6 @@ export async function POST(request: Request) {
   }
 
   try {
-    const userId = await requireUserId()
     const summary = await importMoviesForUser(userId, {
       listType,
       csvContent,
@@ -55,14 +61,9 @@ export async function POST(request: Request) {
       ...summary,
     })
   } catch (error) {
-    if (error instanceof AuthRequiredError) {
-      return buildUnauthorizedResponse(error.message)
-    }
-
     if (
-      error instanceof Error &&
-      (error.message.startsWith('Unsupported CSV columns') ||
-        error.message.startsWith('Invalid Opening Quote'))
+      error instanceof CsvError ||
+      (error instanceof Error && error.message.startsWith('Unsupported CSV columns'))
     ) {
       return jsonError('INVALID_CSV', error.message, 400)
     }

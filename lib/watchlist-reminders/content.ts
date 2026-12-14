@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon'
 
-import { getReminderBaseUrl } from '@/lib/auth/env'
+import { getAppBaseUrl } from '@/lib/auth/env'
 import { APP_TIMEZONE } from '@/lib/timezone'
 
 type ReminderMode = 'summary' | 'transition'
@@ -102,7 +102,7 @@ function buildMovieReminderListText(items: ReminderMovieContentItem[]) {
   return sortMovieReminderItems(items)
     .map((item) => {
       const lines = buildShowtimeSummaryLines(item.movie.showtimes)
-      const movieUrl = `${getReminderBaseUrl()}/films/${item.movie.id}`
+      const movieUrl = `${getAppBaseUrl()}/films/${item.movie.id}`
 
       return [
         `- ${item.movie.title}`,
@@ -117,7 +117,7 @@ function buildMovieReminderListHtml(items: ReminderMovieContentItem[]) {
   return sortMovieReminderItems(items)
     .map((item) => {
       const lines = buildShowtimeSummaryLines(item.movie.showtimes)
-      const movieUrl = `${getReminderBaseUrl()}/films/${item.movie.id}`
+      const movieUrl = `${getAppBaseUrl()}/films/${item.movie.id}`
 
       return `
         <li style="margin: 0 0 16px;">
@@ -141,12 +141,12 @@ function buildMovieReminderListHtml(items: ReminderMovieContentItem[]) {
 function buildDirectorReminderListText(items: ReminderDirectorContentItem[]) {
   return sortDirectorReminderItems(items)
     .map((item) => {
-      const directorUrl = `${getReminderBaseUrl()}/people/${item.person.id}`
+      const directorUrl = `${getAppBaseUrl()}/people/${item.person.id}`
 
       const movieLines = item.movies
         .slice(0, 3)
         .map((movie) => {
-          const movieUrl = `${getReminderBaseUrl()}/films/${movie.movieId}`
+          const movieUrl = `${getAppBaseUrl()}/films/${movie.movieId}`
 
           return [
             `  - ${movie.title}`,
@@ -168,7 +168,7 @@ function buildDirectorReminderListText(items: ReminderDirectorContentItem[]) {
 function buildDirectorReminderListHtml(items: ReminderDirectorContentItem[]) {
   return sortDirectorReminderItems(items)
     .map((item) => {
-      const directorUrl = `${getReminderBaseUrl()}/people/${item.person.id}`
+      const directorUrl = `${getAppBaseUrl()}/people/${item.person.id}`
 
       return `
         <li style="margin: 0 0 18px;">
@@ -181,7 +181,7 @@ function buildDirectorReminderListHtml(items: ReminderDirectorContentItem[]) {
             ${item.movies
               .slice(0, 3)
               .map((movie) => {
-                const movieUrl = `${getReminderBaseUrl()}/films/${movie.movieId}`
+                const movieUrl = `${getAppBaseUrl()}/films/${movie.movieId}`
 
                 return `
                   <li style="margin: 0 0 10px;">
@@ -263,7 +263,7 @@ export function buildMovieReminderEmail({
 }): ReminderEmailContent {
   const count = items.length
   const greeting = name ? `Hi ${name},` : 'Hi,'
-  const wantListUrl = `${getReminderBaseUrl()}/me/want-list`
+  const wantListUrl = `${getAppBaseUrl()}/me/want-list`
 
   if (mode === 'transition') {
     return buildReminderEmailContent({
@@ -309,7 +309,7 @@ export function buildDirectorReminderEmail({
 }): ReminderEmailContent {
   const count = items.length
   const greeting = name ? `Hi ${name},` : 'Hi,'
-  const wantListUrl = `${getReminderBaseUrl()}/me/want-list?tab=directors`
+  const wantListUrl = `${getAppBaseUrl()}/me/want-list?tab=directors`
 
   if (mode === 'transition') {
     const totalMovies = countDirectorReminderMovies(items)

@@ -7,6 +7,8 @@ import {
   countDirectorReminderMovies,
 } from '../lib/watchlist-reminders/content'
 
+process.env.APP_BASE_URL = 'https://www.screeningnyc.com'
+
 const firstShowtime = {
   startTime: new Date('2026-04-10T23:30:00.000Z'),
   theater: {

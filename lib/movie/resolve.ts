@@ -9,7 +9,6 @@ import {
 import {
   searchTmdbMovie,
   type TmdbMovie,
-  type TmdbSearchMovieResult,
   type TmdbSearchMovieResponse,
   type TmdbMovieDetailResponse,
   type TmdbCreditsResponse,

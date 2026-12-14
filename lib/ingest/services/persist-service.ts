@@ -8,14 +8,12 @@ import {
   syncMovieDirectors,
   syncMovieTags,
 } from '@/lib/movie/relations'
-import { buildFingerprint } from '../core/fingerprint'
 import {
   type FallbackMovieData,
   buildMovieCreateData,
   buildMovieMergeData,
   mergeMovieMetadata,
   normalizeFallbackMovieTitle,
-  chooseMergedReleaseDate,
   shouldPreferIncomingMovieTitle,
   getFallbackReleaseDate,
 } from '@/lib/movie/movie-data'

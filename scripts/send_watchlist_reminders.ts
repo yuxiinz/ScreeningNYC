@@ -43,8 +43,12 @@ async function main() {
   })
 
   console.log(
-    `[watchlist-reminders] mode=${result.executedMode} dryRun=${result.dryRun} initialized=${result.initializedWatchlistItems} transitionCandidates=${result.transitionCandidates} transitionEmailsSent=${result.transitionEmailsSent} transitionItemsDelivered=${result.transitionItemsDelivered} directorTransitionCandidates=${result.directorTransitionCandidates} directorTransitionEmailsSent=${result.directorTransitionEmailsSent} directorTransitionItemsDelivered=${result.directorTransitionItemsDelivered} summaryCandidates=${result.summaryCandidates} summaryEmailsSent=${result.summaryEmailsSent} directorSummaryCandidates=${result.directorSummaryCandidates} directorSummaryEmailsSent=${result.directorSummaryEmailsSent}${result.skippedReason ? ` reason="${result.skippedReason}"` : ''}`
+    `[watchlist-reminders] mode=${result.executedMode} dryRun=${result.dryRun} initialized=${result.initializedWatchlistItems} transitionCandidates=${result.transitionCandidates} transitionEmailsSent=${result.transitionEmailsSent} transitionItemsDelivered=${result.transitionItemsDelivered} directorTransitionCandidates=${result.directorTransitionCandidates} directorTransitionEmailsSent=${result.directorTransitionEmailsSent} directorTransitionItemsDelivered=${result.directorTransitionItemsDelivered} summaryCandidates=${result.summaryCandidates} summaryEmailsSent=${result.summaryEmailsSent} directorSummaryCandidates=${result.directorSummaryCandidates} directorSummaryEmailsSent=${result.directorSummaryEmailsSent} failedEmails=${result.failedEmails}${result.skippedReason ? ` reason="${result.skippedReason}"` : ''}`
   )
+
+  if (result.failedEmails > 0) {
+    process.exitCode = 1
+  }
 }
 
 main()

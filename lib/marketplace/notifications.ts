@@ -1,5 +1,5 @@
 import { sendEmail } from '@/lib/auth/email'
-import { getReminderBaseUrl } from '@/lib/auth/env'
+import { getAppBaseUrl } from '@/lib/auth/env'
 import { prisma } from '@/lib/prisma'
 import { getOppositeMarketplacePostType } from '@/lib/marketplace/shared'
 import { getMarketplaceDisplayName, getMarketplaceShowtimeLabel } from '@/lib/marketplace/selects'
@@ -86,7 +86,7 @@ export async function notifyMatchingMarketplacePosts(triggerPostId: number) {
     existingNotifications.map((notification) => notification.recipientPostId)
   )
 
-  const baseUrl = getReminderBaseUrl()
+  const baseUrl = getAppBaseUrl()
   const marketplaceUrl = `${baseUrl}/market/films/${triggerPost.showtime.movie.id}`
   const triggerLabel =
     triggerPost.type === 'SELL'

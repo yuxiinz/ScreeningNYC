@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 
 function clampPage(page: number, totalPages: number) {
@@ -24,10 +24,13 @@ export default function PaginationControls({
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [pageInput, setPageInput] = useState(String(currentPage))
+  const [inputPage, setInputPage] = useState(currentPage)
 
-  useEffect(() => {
+  // Reset the typed value when navigation changes the page.
+  if (inputPage !== currentPage) {
+    setInputPage(currentPage)
     setPageInput(String(currentPage))
-  }, [currentPage])
+  }
 
   function navigateToPage(page: number) {
     const nextPage = clampPage(page, totalPages)

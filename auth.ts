@@ -51,14 +51,14 @@ providers.push(
         throw new InvalidCredentialsError()
       }
 
-      if (!user.emailVerified) {
-        throw new EmailNotVerifiedError()
-      }
-
       const passwordMatches = await verifyPassword(password, user.passwordHash)
 
       if (!passwordMatches) {
         throw new InvalidCredentialsError()
+      }
+
+      if (!user.emailVerified) {
+        throw new EmailNotVerifiedError()
       }
 
       return {
@@ -117,19 +117,27 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   providers,
   callbacks: {
-    async signIn({ user, account, profile }) {
-      if (account?.provider === 'google') {
-        console.log('[auth][google][signIn]', {
-          userEmail: user.email,
-          providerAccountId: account.providerAccountId,
-          profileEmail:
-            profile && typeof profile === 'object' && 'email' in profile
-              ? profile.email
-              : null,
-          profileEmailVerified:
-            profile && typeof profile === 'object' && 'email_verified' in profile
-              ? profile.email_verified
-              : null,
+    async signIn({ user, account, profile, email }) {
+      // Google accounts are linked to existing users by email, so the address
+      // must be one Google has verified.
+      if (account?.provider === 'google' && profile?.email_verified !== true) {
+        return false
+      }
+
+      const provesEmailOwnership =
+        account?.provider === 'google' ||
+        (account?.provider === 'resend' && !email?.verificationRequest)
+
+      if (provesEmailOwnership && user.email) {
+        // A password on a still-unverified account was set by whoever
+        // registered it, not necessarily the owner who is proving the address now.
+        await prisma.user.updateMany({
+          where: {
+            email: normalizeEmail(user.email),
+            emailVerified: null,
+            passwordHash: { not: null },
+          },
+          data: { passwordHash: null },
         })
       }
 

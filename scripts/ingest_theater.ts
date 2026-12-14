@@ -13,7 +13,6 @@ import { PUBLIC_CACHE_TAGS } from '../lib/cache/public-data-tags'
 import { requestPublicCacheRevalidation } from '../lib/cache/revalidate-client'
 import { ingestTheater, type TheaterRunStats } from '../lib/ingest/pipeline'
 import { THEATERS, THEATER_SLUG_GROUPS } from '../lib/ingest/theaters'
-import { isSourceAccessBlockedError } from '../lib/ingest/core/source-access'
 import {
   deleteExpiredShowtimesBatch,
   disconnectPrisma,
@@ -22,12 +21,9 @@ import {
 
 type TheaterRunResult =
   | { status: 'success'; stats: TheaterRunStats }
-  | { status: 'skipped' | 'failed'; theaterSlug: string; reason: string }
+  | { status: 'failed'; theaterSlug: string; reason: string }
 
 const TMDB_API_KEY = process.env.TMDB_API_KEY || ''
-const SOFT_SKIP_BLOCKED_SOURCES =
-  process.env.GITHUB_ACTIONS === 'true' &&
-  process.env.INGEST_SKIP_BLOCKED_SOURCES?.trim().toLowerCase() !== 'false'
 
 function getRequestedTheaterSlugs(): string[] {
   const requested = process.argv
@@ -56,15 +52,12 @@ async function cleanupExpiredShowtimes() {
 }
 
 function isRunFailure(result: TheaterRunResult) {
-  return (
-    result.status === 'failed' ||
-    (result.status === 'success' && result.stats.filmFailedCount > 0)
-  )
+  return result.status === 'failed' || result.stats.filmFailedCount > 0
 }
 
 function formatResult(result: TheaterRunResult) {
-  if (result.status !== 'success') {
-    return `[${result.theaterSlug}] ${result.status} | reason=${result.reason}`
+  if (result.status === 'failed') {
+    return `[${result.theaterSlug}] failed | reason=${result.reason}`
   }
 
   const s = result.stats
@@ -107,12 +100,6 @@ async function main() {
     )
   }
 
-  if (SOFT_SKIP_BLOCKED_SOURCES) {
-    console.log(
-      '[ingest] GitHub Actions detected. Sources blocked by Cloudflare/WAF are skipped without canceling existing showtimes.'
-    )
-  }
-
   console.log(`Preparing to ingest ${theaters.length} theater(s): ${theaters.map((t) => t.slug).join(', ')}`)
 
   const results: TheaterRunResult[] = []
@@ -125,10 +112,8 @@ async function main() {
       results.push({ status: 'success', stats })
       console.log(formatResult(results[results.length - 1]))
     } catch (error) {
-      const status =
-        SOFT_SKIP_BLOCKED_SOURCES && isSourceAccessBlockedError(error) ? 'skipped' : 'failed'
       const result: TheaterRunResult = {
-        status,
+        status: 'failed',
         theaterSlug: theater.slug,
         reason: toErrorMessage(error),
       }
@@ -162,6 +147,7 @@ async function main() {
   if (results.some((result) => result.status === 'success')) {
     await requestPublicCacheRevalidation([
       PUBLIC_CACHE_TAGS.home,
+      PUBLIC_CACHE_TAGS.theaterDirectory,
       PUBLIC_CACHE_TAGS.date,
       PUBLIC_CACHE_TAGS.movieDetail,
       PUBLIC_CACHE_TAGS.personDetail,

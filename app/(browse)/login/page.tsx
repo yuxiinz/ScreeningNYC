@@ -13,7 +13,13 @@ type LoginPageSearchParams = {
 function getSafeRedirectTo(value?: string | string[]) {
   const candidate = getFirstSearchParamValue(value)
 
-  if (!candidate || !candidate.startsWith('/')) {
+  // Only same-site paths: "//host" and "/\\host" are read as other origins.
+  if (
+    !candidate ||
+    !candidate.startsWith('/') ||
+    candidate.startsWith('//') ||
+    candidate.startsWith('/\\')
+  ) {
     return '/me'
   }
 

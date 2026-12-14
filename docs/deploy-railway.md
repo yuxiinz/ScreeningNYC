@@ -58,7 +58,6 @@ network (not billed as egress).
 | `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` | ✓ | ✓ | ✓ |
 | `AUTH_SECRET` | ✓ | | |
 | `APP_BASE_URL` = `https://www.screeningnyc.com` | ✓ | | ✓ |
-| `REMINDER_BASE_URL` = `https://www.screeningnyc.com` | | | ✓ |
 | `TMDB_API_KEY` | ✓ | ✓ | |
 | `RESEND_API_KEY`, `EMAIL_FROM` | ✓ | | ✓ |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ✓ | | |

@@ -6,6 +6,7 @@ import { dedupeByKeys } from '../core/collection'
 import { fetchHtml } from '../core/http'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
 import { buildAbsoluteUrl } from '../core/url'
+import { APP_TIMEZONE } from '../../timezone'
 
 const PARIS_BASE_URL = 'https://www.paristheaternyc.com'
 const CMS_BASE_URL = 'https://cms.ntflxthtrs.com'
@@ -527,10 +528,10 @@ function parseYearFromDate(raw?: string): number | undefined {
 }
 
 function isLikelyActiveEventDate(dateIso: string): boolean {
-  const dt = DateTime.fromISO(dateIso, { zone: 'America/New_York' })
+  const dt = DateTime.fromISO(dateIso, { zone: APP_TIMEZONE })
   if (!dt.isValid) return false
 
-  const today = DateTime.now().setZone('America/New_York').startOf('day')
+  const today = DateTime.now().setZone(APP_TIMEZONE).startOf('day')
   if (dt < today) return false
   if (dt > today.plus({ months: 12 })) return false
 

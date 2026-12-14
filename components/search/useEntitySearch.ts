@@ -68,10 +68,6 @@ export default function useEntitySearch<TLocal, TExternal>({
     const trimmed = query.trim()
 
     if (trimmed.length < minQueryLength) {
-      setResults(getEmptyClientEntitySearchResults<TLocal, TExternal>())
-      setLoading(false)
-      setOpen(false)
-      setError('')
       return
     }
 
@@ -122,10 +118,21 @@ export default function useEntitySearch<TLocal, TExternal>({
     search,
   ])
 
+  // Too-short queries clear the results here, in the event handler, rather
+  // than in the search effect.
+  function updateQuery(nextQuery: string) {
+    setQuery(nextQuery)
+
+    if (nextQuery.trim().length < minQueryLength) {
+      setResults(getEmptyClientEntitySearchResults<TLocal, TExternal>())
+      setLoading(false)
+      setOpen(false)
+      setError('')
+    }
+  }
+
   function clearAndClose() {
-    setOpen(false)
-    setQuery('')
-    setError('')
+    updateQuery('')
   }
 
   function openIfReady() {
@@ -172,7 +179,7 @@ export default function useEntitySearch<TLocal, TExternal>({
     pendingResolveKey,
     query,
     results,
-    setQuery,
+    setQuery: updateQuery,
     wrapperRef,
   }
 }

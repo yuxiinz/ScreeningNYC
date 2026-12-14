@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import ShowtimeRow, { type ShowtimeRowItem } from '@/components/showtime/ShowtimeRow'
@@ -43,11 +43,8 @@ export default function MarketplaceShowtimeSelector({
   showtimes,
 }: MarketplaceShowtimeSelectorProps) {
   const router = useRouter()
+  // The page remounts this component (key) whenever the URL selection changes.
   const [selectedIds, setSelectedIds] = useState<number[]>(initialSelectedShowtimeIds)
-
-  useEffect(() => {
-    setSelectedIds(initialSelectedShowtimeIds)
-  }, [initialSelectedShowtimeIds])
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds])
   const sortedSelectedIds = useMemo(

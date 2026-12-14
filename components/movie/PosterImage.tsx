@@ -1,7 +1,7 @@
 'use client'
 /* eslint-disable @next/next/no-img-element */
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
 import { isTmdbPoster } from '@/lib/movie/display'
 
@@ -93,30 +93,27 @@ export default function PosterImage({
   className,
   fit = 'auto',
 }: PosterImageProps) {
-  const [currentSrc, setCurrentSrc] = useState(() => normalizeSrc(src))
-  const imageRef = useRef<HTMLImageElement | null>(null)
+  // Remember which source failed instead of copying `src` into state, so a
+  // new `src` prop is shown immediately. Fallbacks are inline data URIs.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const requestedSrc = normalizeSrc(src)
+  const currentSrc =
+    failedSrc === requestedSrc ? getFallbackSrc(requestedSrc) : requestedSrc
 
-  useEffect(() => {
-    setCurrentSrc(normalizeSrc(src))
-  }, [src])
-
-  useEffect(() => {
-    const image = imageRef.current
-    if (!image || !image.complete || image.naturalWidth > 0) {
-      return
+  function markFailed() {
+    if (currentSrc !== getFallbackSrc(currentSrc)) {
+      setFailedSrc(requestedSrc)
     }
-
-    const fallbackSrc = getFallbackSrc(currentSrc)
-    if (currentSrc !== fallbackSrc) {
-      setCurrentSrc(fallbackSrc)
-    }
-  }, [currentSrc])
+  }
 
   // Poster URLs come from TMDB and theater sites at runtime, so keep native img
   // until the project defines a strict next/image remote host allowlist.
   return (
     <img
-      ref={imageRef}
+      ref={(image) => {
+        // The image may have failed before hydration attached onError.
+        if (image?.complete && image.naturalWidth === 0) markFailed()
+      }}
       src={currentSrc}
       alt={alt}
       className={[
@@ -128,12 +125,7 @@ export default function PosterImage({
         .join(' ')}
       loading="lazy"
       decoding="async"
-      onError={() => {
-        const fallbackSrc = getFallbackSrc(currentSrc)
-        if (currentSrc !== fallbackSrc) {
-          setCurrentSrc(fallbackSrc)
-        }
-      }}
+      onError={markFailed}
     />
   )
 }
