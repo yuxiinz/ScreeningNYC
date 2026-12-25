@@ -6,7 +6,7 @@ import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
 import { fetchText } from '@/lib/http/server-fetch'
 import { isMissingPageError } from '../core/http'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
-import { buildAbsoluteUrl } from '../core/url'
+import { buildAbsoluteUrl, parseUrl } from '../core/url'
 import { parseRuntimeMinutes, parseYear } from '../core/meta'
 import { buildShowtimeRaw, parseShowtime } from '../core/datetime'
 import { parseScreeningTitle } from '../core/screening-title'
@@ -166,25 +166,21 @@ function stripAccessibilitySuffix(value?: string | null): string {
 }
 
 function buildDetailKey(detailUrl: string): string {
-  try {
-    const url = new URL(detailUrl)
-    url.search = ''
-    url.hash = ''
-    return url.toString()
-  } catch {
-    return detailUrl
-  }
+  const url = parseUrl(detailUrl)
+  if (!url) return detailUrl
+
+  url.search = ''
+  url.hash = ''
+  return url.toString()
 }
 
 function extractSourceMovieId(detailUrl: string): string {
-  try {
-    const url = new URL(detailUrl)
-    const parts = url.pathname.split('/').filter(Boolean)
-    const leaf = parts[parts.length - 1] || detailUrl
-    return cleanText(leaf.replace(/\.html$/i, '')) || detailUrl
-  } catch {
-    return cleanText(detailUrl) || detailUrl
-  }
+  const url = parseUrl(detailUrl)
+  if (!url) return cleanText(detailUrl) || detailUrl
+
+  const parts = url.pathname.split('/').filter(Boolean)
+  const leaf = parts[parts.length - 1] || detailUrl
+  return cleanText(leaf.replace(/\.html$/i, '')) || detailUrl
 }
 
 function buildSourceShowtimeId(

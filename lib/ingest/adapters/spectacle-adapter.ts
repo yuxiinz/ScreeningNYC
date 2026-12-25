@@ -6,7 +6,7 @@ import { DateTime } from 'luxon'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
 import { fetchHtml, isMissingPageError } from '../core/http'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
-import { buildAbsoluteUrl } from '../core/url'
+import { buildAbsoluteUrl, parseUrl } from '../core/url'
 import { parseRuntimeMinutes, parseYear } from '../core/meta'
 import { buildShowtimeRaw, parseShowtime } from '../core/datetime'
 import { parseScreeningTitle } from '../core/screening-title'
@@ -69,28 +69,22 @@ function buildScheduleUrl(sourceUrl?: string): string {
     return cleaned
   }
 
-  try {
-    return new URL('/spex-rolling.html', cleaned).toString()
-  } catch {
-    return DEFAULT_SCHEDULE_URL
-  }
+  return parseUrl('/spex-rolling.html', cleaned)?.toString() || DEFAULT_SCHEDULE_URL
 }
 
 function splitSourceUrl(sourceUrl: string): {
   baseUrl: string
   anchorId?: string
 } {
-  try {
-    const url = new URL(sourceUrl)
-    const anchorId = cleanText(url.hash.replace(/^#/, '')) || undefined
-    url.hash = ''
+  const url = parseUrl(sourceUrl)
+  if (!url) return { baseUrl: sourceUrl }
 
-    return {
-      baseUrl: url.toString(),
-      anchorId,
-    }
-  } catch {
-    return { baseUrl: sourceUrl }
+  const anchorId = cleanText(url.hash.replace(/^#/, '')) || undefined
+  url.hash = ''
+
+  return {
+    baseUrl: url.toString(),
+    anchorId,
   }
 }
 

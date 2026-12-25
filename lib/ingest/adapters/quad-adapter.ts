@@ -4,7 +4,7 @@ import * as cheerio from 'cheerio'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
 import { fetchHtml, isMissingPageError } from '../core/http'
 import { cleanText, normalizeWhitespace } from '../core/text'
-import { buildAbsoluteUrl } from '../core/url'
+import { buildAbsoluteUrl, parseUrl } from '../core/url'
 import { parseCommaSeparatedMeta, parseYear } from '../core/meta'
 import { parseShowtime, formatShowtimeRaw } from '../core/datetime'
 
@@ -37,13 +37,11 @@ function absoluteUrl(href?: string | null): string | undefined {
 }
 
 function safeSlugFromFilmUrl(filmUrl: string): string {
-  try {
-    const url = new URL(filmUrl)
-    const parts = url.pathname.split('/').filter(Boolean)
-    return parts[parts.length - 1] || filmUrl
-  } catch {
-    return filmUrl
-  }
+  const url = parseUrl(filmUrl)
+  if (!url) return filmUrl
+
+  const parts = url.pathname.split('/').filter(Boolean)
+  return parts[parts.length - 1] || filmUrl
 }
 
 function buildQuadStartTimeRaw(dateText: string, timeText: string): string {

@@ -1,1 +1,3 @@
-@AGENT.md
+- Think from first principles: start from the original need. If the goal or motivation is unclear, stop and discuss instead of assuming.
+- Change proposals: no compatibility shims or workarounds, no fallback or downgrade paths I did not ask for, no extra scope. Take the shortest correct path and validate it end to end.
+- Next.js 16 differs from your training data: read the relevant guide in `node_modules/next/dist/docs/` before changing app code.

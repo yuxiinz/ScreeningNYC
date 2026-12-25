@@ -3,22 +3,14 @@ import type { AnyNode } from 'domhandler'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
 import { fetchHtml } from '../core/http'
 import { normalizeWhitespace } from '../core/text'
-import { buildAbsoluteUrl } from '../core/url'
+import { buildAbsoluteUrl, parseUrl } from '../core/url'
 
 const METROGRAPH_TICKETING_URL =
   'https://t.metrograph.com/Browsing/Cinemas/Details/9999'
 
 function getTicketingUrl(sourceUrl: string): string {
-  try {
-    const url = new URL(sourceUrl)
-    if (url.hostname === 't.metrograph.com') {
-      return url.toString()
-    }
-  } catch {
-    // Use the official ticketing URL below.
-  }
-
-  return METROGRAPH_TICKETING_URL
+  const url = parseUrl(sourceUrl)
+  return url?.hostname === 't.metrograph.com' ? url.toString() : METROGRAPH_TICKETING_URL
 }
 
 function extractSourceShowtimeId(
@@ -28,11 +20,7 @@ function extractSourceShowtimeId(
   const absoluteHref = buildAbsoluteUrl(pageUrl, href)
   if (!absoluteHref) return undefined
 
-  try {
-    return new URL(absoluteHref).searchParams.get('txtSessionId') || undefined
-  } catch {
-    return undefined
-  }
+  return parseUrl(absoluteHref)?.searchParams.get('txtSessionId') || undefined
 }
 
 function pickSessionFormat(

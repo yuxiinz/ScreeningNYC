@@ -5,7 +5,7 @@ import { fetchJson } from '@/lib/http/server-fetch'
 import { dedupeByKeys } from '../core/collection'
 import { fetchHtml, isMissingPageError } from '../core/http'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
-import { buildAbsoluteUrl } from '../core/url'
+import { buildAbsoluteUrl, parseUrl } from '../core/url'
 import { APP_TIMEZONE } from '../../timezone'
 
 const PARIS_BASE_URL = 'https://www.paristheaternyc.com'
@@ -109,15 +109,12 @@ function normalizeParisUrl(url?: string | null): string | undefined {
   const cleaned = cleanText(url)
   if (!cleaned) return undefined
 
-  try {
-    const parsed = new URL(cleaned)
-    if (parsed.hostname !== 'www.paristheaternyc.com') return undefined
-    parsed.hash = ''
-    parsed.search = ''
-    return parsed.toString()
-  } catch {
-    return undefined
-  }
+  const parsed = parseUrl(cleaned)
+  if (parsed?.hostname !== 'www.paristheaternyc.com') return undefined
+
+  parsed.hash = ''
+  parsed.search = ''
+  return parsed.toString()
 }
 
 function isParisDetailPath(pathname: string): boolean {
@@ -345,13 +342,9 @@ function extractDetailUrlsFromAnchors(html: string, baseUrl: string): string[] {
     const normalized = normalizeParisUrl(absolute)
     if (!normalized) return
 
-    try {
-      const parsed = new URL(normalized)
-      if (isParisDetailPath(parsed.pathname)) {
-        urls.add(normalized)
-      }
-    } catch {
-      // ignore invalid links
+    const parsed = parseUrl(normalized)
+    if (parsed && isParisDetailPath(parsed.pathname)) {
+      urls.add(normalized)
     }
   })
 

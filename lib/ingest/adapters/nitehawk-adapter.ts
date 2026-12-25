@@ -5,7 +5,7 @@ import { fetchHtml, isMissingPageError } from '../core/http'
 import { fetchJson } from '@/lib/http/server-fetch'
 import { parseFormat, parseRuntimeMinutes, parseYear } from '../core/meta'
 import { parseScreeningTitle } from '../core/screening-title'
-import { buildAbsoluteUrl } from '../core/url'
+import { buildAbsoluteUrl, parseUrl } from '../core/url'
 import { cleanText, decodeHtmlEntities, normalizeWhitespace } from '../core/text'
 import { APP_TIMEZONE } from '../../timezone'
 
@@ -150,14 +150,12 @@ function toCanonicalUrl(url?: string | null): string {
   const cleaned = cleanText(url)
   if (!cleaned) return ''
 
-  try {
-    const parsed = new URL(cleaned)
-    parsed.hash = ''
-    parsed.search = ''
-    return parsed.toString().replace(/\/+$/, '')
-  } catch {
-    return cleaned.replace(/[#?].*$/, '').replace(/\/+$/, '')
-  }
+  const parsed = parseUrl(cleaned)
+  if (!parsed) return cleaned.replace(/[#?].*$/, '').replace(/\/+$/, '')
+
+  parsed.hash = ''
+  parsed.search = ''
+  return parsed.toString().replace(/\/+$/, '')
 }
 
 function formatEpochToStartTimeRaw(epochSeconds: number): string {

@@ -8,6 +8,7 @@ import {
   parseFilmForumWeeklyGrid,
   resolveFilmForumTitleFields,
 } from '../lib/ingest/adapters/filmforum-adapter'
+import { APP_TIMEZONE } from '../lib/timezone'
 
 test('resolveFilmForumTitleFields keeps event copy in shownTitle and base film in movieTitle', () => {
   assert.deepEqual(
@@ -125,7 +126,7 @@ const WEEKLY_GRID_HTML = `
 </div>`
 
 test('parseFilmForumWeeklyGrid dates each tab and infers AM/PM for unlabeled times', () => {
-  const today = DateTime.fromISO('2026-12-14', { zone: 'America/New_York' })
+  const today = DateTime.fromISO('2026-12-14', { zone: APP_TIMEZONE })
   const rows = parseFilmForumWeeklyGrid(WEEKLY_GRID_HTML, 'https://filmforum.org/now_playing', today)
 
   assert.deepEqual(
@@ -141,7 +142,7 @@ test('parseFilmForumWeeklyGrid dates each tab and infers AM/PM for unlabeled tim
 })
 
 test('parseFilmForumWeeklyGrid rejects a tab whose date cannot be resolved', () => {
-  const today = DateTime.fromISO('2026-12-14', { zone: 'America/New_York' })
+  const today = DateTime.fromISO('2026-12-14', { zone: APP_TIMEZONE })
 
   assert.throws(
     () =>

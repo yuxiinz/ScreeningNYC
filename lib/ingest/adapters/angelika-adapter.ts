@@ -103,6 +103,7 @@ function parseJwtExpiry(token: string): number | undefined {
     const decoded = JSON.parse(Buffer.from(normalized, 'base64').toString('utf8'))
 
     return typeof decoded.exp === 'number' ? decoded.exp * 1000 : undefined
+    // eslint-disable-next-line no-restricted-syntax -- the expiry only decides when to refetch the token
   } catch {
     return undefined
   }
