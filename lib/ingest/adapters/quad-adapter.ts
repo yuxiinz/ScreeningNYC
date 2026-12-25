@@ -6,7 +6,7 @@ import { fetchHtml, isMissingPageError } from '../core/http'
 import { cleanText, normalizeWhitespace } from '../core/text'
 import { buildAbsoluteUrl, parseUrl } from '../core/url'
 import { parseCommaSeparatedMeta, parseYear } from '../core/meta'
-import { parseShowtime, formatShowtimeRaw } from '../core/datetime'
+import { buildShowtimeRaw, parseShowtime } from '../core/datetime'
 
 const QUAD_BASE_URL = 'https://quadcinema.com'
 const QUAD_ALL_URL = 'https://quadcinema.com/all/'
@@ -42,19 +42,6 @@ function safeSlugFromFilmUrl(filmUrl: string): string {
 
   const parts = url.pathname.split('/').filter(Boolean)
   return parts[parts.length - 1] || filmUrl
-}
-
-function buildQuadStartTimeRaw(dateText: string, timeText: string): string {
-  const parsed = parseShowtime({
-    dateText,
-    timeText,
-  })
-
-  if (parsed) {
-    return formatShowtimeRaw(parsed)
-  }
-
-  return `${normalizeWhitespace(dateText)} ${normalizeWhitespace(timeText)}`.trim()
 }
 
 function extractSourceShowtimeId(
@@ -99,15 +86,6 @@ function parseAllPageShowtimes(allHtml: string): QuadListingShowtime[] {
         const rawTime = cleanText(a.text()).replace(/\*/g, '')
 
         if (!rawTime) return
-
-        const parsed = parseShowtime({
-          dateText,
-          timeText: rawTime,
-        })
-
-        if (!parsed) {
-          return
-        }
 
         rows.push({
           filmUrl,
@@ -250,7 +228,7 @@ export async function scrapeQuadCinemaShowtimes(
     }
 
     const sourceMovieId = detail.sourceMovieId
-    const startTimeRaw = buildQuadStartTimeRaw(item.dateText, item.timeText)
+    const startTimeRaw = buildShowtimeRaw(item.dateText, item.timeText)
     const sourceShowtimeId = extractSourceShowtimeId(
       sourceMovieId,
       item.dateText,

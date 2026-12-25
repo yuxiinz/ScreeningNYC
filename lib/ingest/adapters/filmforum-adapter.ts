@@ -16,7 +16,7 @@ import {
   parseRuntimeMinutes,
   parseFormat,
 } from '../core/meta'
-import { parseShowtime, formatShowtimeRaw } from '../core/datetime'
+import { buildShowtimeRaw } from '../core/datetime'
 
 type DetailMovieInfo = {
   title?: string
@@ -392,17 +392,7 @@ function normalizeFallbackText(detailsText: string): string[] {
 }
 
 function buildFilmForumStartTimeRaw(dateText: string, timeText: string): string {
-  const normalizedTimeText = normalizeFilmForumTimeText(timeText)
-  const parsed = parseShowtime({
-    dateText,
-    timeText: normalizedTimeText,
-  })
-
-  if (parsed) {
-    return formatShowtimeRaw(parsed)
-  }
-
-  return `${normalizeWhitespace(dateText)} ${normalizedTimeText}`.trim()
+  return buildShowtimeRaw(dateText, normalizeFilmForumTimeText(timeText))
 }
 
 function parseFallbackDetailsText(detailsText: string): {

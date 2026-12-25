@@ -1,6 +1,6 @@
-# Deploying on Railway
+# Railway migration plan
 
-Screening NYC runs as one Railway project (region: US East) with four
+The proposed deployment uses one Railway project (region: US East) with four
 services built from this repository:
 
 | Service | Role | Public |
@@ -59,10 +59,17 @@ network (not billed as egress).
 | `AUTH_SECRET` | ✓ | | |
 | `APP_BASE_URL` = `https://www.screeningnyc.com` | ✓ | | ✓ |
 | `TMDB_API_KEY` | ✓ | ✓ | |
+| `NEXT_PUBLIC_CARTO_BASEMAPS_API_KEY` | ✓ | | |
 | `RESEND_API_KEY`, `EMAIL_FROM` | ✓ | | ✓ |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ✓ | | |
 | `CRON_SECRET` | ✓ | ✓ | |
 | `REVALIDATE_BASE_URL` = public URL of `web` | | ✓ | |
+
+For the map, [request a CARTO Basemaps key](https://www.carto.com/basemaps/apikey/)
+and add it to the `web` service's Variables before building. The browser sends
+this key with tile requests, so restrict it to the site's domains in CARTO.
+Rebuild and deploy `web` after rotating the key. For local development, set it
+in `.env.local` and restart `npm run dev`.
 
 `ingest` calls `POST {REVALIDATE_BASE_URL}/api/cache/revalidate` with
 `CRON_SECRET` after every run so new showtimes reach the public pages. Before

@@ -12,6 +12,10 @@ import FitBounds from './FitBounds'
 import UserLocationMarker from './UserLocationMarker'
 import TheaterMarkers from './TheaterMarkers'
 
+const basemapKey = process.env.NEXT_PUBLIC_CARTO_BASEMAPS_API_KEY?.trim()
+const tileUrl = 'https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png'
+  + (basemapKey ? `?key=${encodeURIComponent(basemapKey)}` : '')
+
 export default function MapClientWrapper({
   theaters,
 }: {
@@ -49,7 +53,7 @@ export default function MapClientWrapper({
 
         <TileLayer
           attribution='&copy; OpenStreetMap contributors &copy; CARTO'
-          url='https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
+          url={tileUrl}
         />
 
         <TheaterMarkers theaters={theaters} iconSize={iconSize} />

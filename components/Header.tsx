@@ -32,7 +32,7 @@ export default function Header({
       </h1>
 
       <nav className="mt-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex gap-[30px]">
+        <div className="flex flex-wrap gap-x-4 gap-y-3 sm:gap-x-[30px]">
           <Link href="/" className={linkClassName('/', ['/films/'])}>
             FILMS
           </Link>

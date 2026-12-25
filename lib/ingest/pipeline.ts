@@ -4,13 +4,11 @@
 //   1. scrape  - the theater's adapter returns ScrapedShowtime[] (no DB access)
 //   2. resolve - showtimes are grouped by film and each film is matched to a
 //                Movie once (local match, TMDB, or a local-only record)
-//   3. persist - the film's showtimes are upserted; after all films, when
-//                every film resolved, scheduled showtimes missing from this
-//                scrape are marked CANCELED
+//   3. persist - upsert each resolved film's screenings immediately. Only a
+//                complete run can cancel previously scheduled screenings.
 //
-// A film that fails to resolve only drops its own showtimes, and cancel
-// marking is skipped for that run so existing showtimes are never canceled
-// because of an unrelated error.
+// A failed parse or movie resolution leaves unrelated upserts intact and
+// suppresses cancellation for the whole theater.
 
 import type { Movie } from '@prisma/client'
 import { DateTime } from 'luxon'
@@ -27,12 +25,11 @@ import { normalizeFormat, parseStartTime } from './core/showtime-parse'
 import {
   markMissingShowtimesAsCanceled,
   upsertFormat,
-  upsertLocalMovie,
-  upsertMovie,
   upsertShowtime,
   upsertTheater,
 } from './services/persist-service'
-import { searchTmdbMovie } from './services/tmdb-service'
+import { upsertLocalMovie, upsertMovie } from '@/lib/movie/persistence'
+import { searchTmdbMovie } from '@/lib/movie/tmdb'
 import { shouldAttemptCanonicalTmdbLookup } from '@/lib/movie/canonical-lookup'
 import { findLocalMovieByImportMatch } from '@/lib/movie/match'
 import { mergeMovieMetadata } from '@/lib/movie/movie-data'
@@ -294,7 +291,6 @@ export async function ingestTheater(
     tmdbApiKey,
     canonicalLookupAttemptedMovieIds: new Set<number>(),
   }
-  const fingerprints: string[] = []
   const formatIdByName = new Map<string, number>()
   let filmFailedCount = 0
   let upsertedCount = 0
@@ -328,8 +324,6 @@ export async function ingestTheater(
         formatName,
       })
 
-      fingerprints.push(fingerprint)
-
       await upsertShowtime({
         movieId: movie.id,
         theaterId: theaterRecord.id,
@@ -355,12 +349,12 @@ export async function ingestTheater(
     `Processed ${showtimesByFilm.size - filmFailedCount}/${showtimesByFilm.size} films in ${Date.now() - processingStartedAt}ms`
   )
 
-  const canceledMarked = filmFailedCount === 0
+  const canceledMarked = parseFailedCount === 0 && filmFailedCount === 0
 
   if (canceledMarked) {
-    await markMissingShowtimesAsCanceled(theaterRecord.id, fingerprints)
+    await markMissingShowtimesAsCanceled(theaterRecord.id, new Date(startedAt))
   } else {
-    warn(`${filmFailedCount} film(s) failed to resolve; skipped cancel marking for this run`)
+    warn(`${filmFailedCount} film(s) failed to resolve, ${parseFailedCount} invalid time(s); skipped cancel marking for this run`)
   }
 
   return {

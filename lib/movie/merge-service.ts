@@ -2,8 +2,10 @@ import type {
   MarketplacePostStatus,
   MarketplacePostType,
   Prisma,
+  Showtime,
 } from '@prisma/client'
 
+import { getReviewWordCount } from '@/lib/user-movies/review-helpers'
 import { prisma } from '@/lib/prisma'
 import { normalizeWhitespace } from '@/lib/ingest/core/text'
 import { buildFingerprint } from '@/lib/ingest/core/fingerprint'
@@ -65,24 +67,24 @@ function scoreShowtimeMetadata(input: {
   return score
 }
 
-function buildMergedShowtimeData(
-  existing: {
-    shownTitle?: string | null
-    ticketUrl?: string | null
-    sourceUrl?: string | null
-    sourceShowtimeId?: string | null
-    runtimeMinutes?: number | null
-    endTime?: Date | null
-  },
-  incoming: {
-    shownTitle?: string | null
-    ticketUrl?: string | null
-    sourceUrl?: string | null
-    sourceShowtimeId?: string | null
-    runtimeMinutes?: number | null
-    endTime?: Date | null
-  }
-) {
+type ShowtimeMetadata = Pick<
+  Showtime,
+  | 'shownTitle'
+  | 'ticketUrl'
+  | 'sourceUrl'
+  | 'sourceShowtimeId'
+  | 'runtimeMinutes'
+  | 'endTime'
+  | 'status'
+  | 'lastVerifiedAt'
+>
+
+function buildMergedShowtimeData(existing: ShowtimeMetadata, incoming: ShowtimeMetadata) {
+  // The most recent verification decides availability, independently of which
+  // listing has the richer metadata or which movie is canonical.
+  const latest = (incoming.lastVerifiedAt?.getTime() ?? 0) > (existing.lastVerifiedAt?.getTime() ?? 0)
+    ? incoming
+    : existing
   const preferred =
     scoreShowtimeMetadata(incoming) > scoreShowtimeMetadata(existing)
       ? incoming
@@ -90,6 +92,8 @@ function buildMergedShowtimeData(
   const fallback = preferred === existing ? incoming : existing
 
   return {
+    status: latest.status,
+    lastVerifiedAt: latest.lastVerifiedAt,
     shownTitle:
       normalizeWhitespace(preferred.shownTitle) ||
       normalizeWhitespace(fallback.shownTitle) ||
@@ -143,7 +147,7 @@ function buildMergedMarketplacePostData(
     priceCents: preferred.priceCents ?? fallback.priceCents,
     seatInfo: preferred.seatInfo || fallback.seatInfo,
     contactSnapshot: preferred.contactSnapshot || fallback.contactSnapshot,
-    closedAt: preferred.closedAt || fallback.closedAt,
+    closedAt: preferred.status === 'ACTIVE' ? null : preferred.closedAt || fallback.closedAt,
   }
 }
 
@@ -401,6 +405,8 @@ async function mergeShowtimes(
     select: {
       id: true,
       fingerprint: true,
+      status: true,
+      lastVerifiedAt: true,
       startTime: true,
       shownTitle: true,
       ticketUrl: true,
@@ -429,6 +435,8 @@ async function mergeShowtimes(
     select: {
       id: true,
       fingerprint: true,
+      status: true,
+      lastVerifiedAt: true,
       shownTitle: true,
       ticketUrl: true,
       sourceUrl: true,
@@ -504,6 +512,8 @@ async function mergeShowtimes(
 
     const keeper = group.target || sortedSources[0]
     let mergedShowtimeData = {
+      status: keeper.status,
+      lastVerifiedAt: keeper.lastVerifiedAt,
       shownTitle: keeper.shownTitle,
       ticketUrl: keeper.ticketUrl,
       sourceUrl: keeper.sourceUrl,
@@ -668,12 +678,13 @@ async function mergeUserMovieWatches(fromId: number, toId: number, db: DbClient)
     const existing = targetByUserId.get(watch.userId)
 
     if (existing) {
+      const reviewText = existing.reviewText || watch.reviewText
       await db.userMovieWatch.update({
         where: { id: existing.id },
         data: {
           rating: existing.rating ?? watch.rating,
-          reviewText: existing.reviewText || watch.reviewText,
-          reviewWordCount: Math.max(existing.reviewWordCount, watch.reviewWordCount),
+          reviewText,
+          reviewWordCount: getReviewWordCount(reviewText),
           watchedAt: existing.watchedAt <= watch.watchedAt ? existing.watchedAt : watch.watchedAt,
         },
       })
@@ -791,7 +802,7 @@ async function mergeMovieRecordsInTransaction(fromId: number, toId: number, tx: 
     tx
   )
 
-  const directMovieMergeData: Record<string, unknown> = {}
+  const directMovieMergeData: Prisma.MovieUpdateInput = {}
 
   if (!targetMovie.tmdbId && sourceMovie.tmdbId) {
     directMovieMergeData.tmdbId = sourceMovie.tmdbId
@@ -813,25 +824,26 @@ async function mergeMovieRecordsInTransaction(fromId: number, toId: number, tx: 
     directMovieMergeData.castText = sourceMovie.castText
   }
 
-  if (Object.keys(directMovieMergeData).length > 0) {
-    await tx.movie.update({
-      where: { id: toId },
-      data: directMovieMergeData,
-    })
-  }
-
-  const [showtimes, watchlistItems, watches, directorNotifications] = await Promise.all([
-    mergeShowtimes(fromId, toId, targetMovie.title, tx),
-    mergeWatchlistItems(fromId, toId, tx),
-    mergeUserMovieWatches(fromId, toId, tx),
-    mergeDirectorNotifications(fromId, toId, tx),
-  ])
+  // Both merges move WatchlistNotificationDelivery rows. Finish the showtime
+  // remap before touching the watchlist ids so no delivery is left behind.
+  const showtimes = await mergeShowtimes(fromId, toId, targetMovie.title, tx)
+  const watchlistItems = await mergeWatchlistItems(fromId, toId, tx)
+  const watches = await mergeUserMovieWatches(fromId, toId, tx)
+  const directorNotifications = await mergeDirectorNotifications(fromId, toId, tx)
 
   await mergeMovieJoinTables(fromId, toId, tx)
 
   await tx.movie.delete({
     where: { id: fromId },
   })
+
+  // Free the unique TMDB id before transferring it, within the same transaction.
+  if (Object.keys(directMovieMergeData).length > 0) {
+    await tx.movie.update({
+      where: { id: toId },
+      data: directMovieMergeData,
+    })
+  }
 
   return {
     showtimes,
@@ -842,5 +854,6 @@ async function mergeMovieRecordsInTransaction(fromId: number, toId: number, tx: 
 }
 
 export async function mergeMovieRecords(fromId: number, toId: number) {
+  if (fromId === toId) throw new Error('Cannot merge a movie into itself.')
   return prisma.$transaction((tx) => mergeMovieRecordsInTransaction(fromId, toId, tx))
 }

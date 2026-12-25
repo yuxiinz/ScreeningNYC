@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon'
 import * as cheerio from 'cheerio'
 import type { AnyNode } from 'domhandler'
 import type { ScrapedShowtime, TheaterAdapterConfig } from './types'
@@ -14,7 +15,7 @@ import {
   responseLooksBlocked,
   SourceAccessBlockedError,
 } from '../core/source-access'
-import { getTodayInAppTimezone } from '../../timezone'
+import { APP_TIMEZONE, getTodayInAppTimezone } from '../../timezone'
 import { fetchMomaListingHtmlWithBrowser } from './moma-browser'
 
 const MOMA_BASE_URL = 'https://www.moma.org'
@@ -133,22 +134,8 @@ export function parseInlineMeta(metaText?: string | null): {
 }
 
 function parseCompactOccurrenceDateTime(value?: string | null): Date | null {
-  const s = textOf(value)
-  if (!s) return null
-
-  const match = s.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/)
-  if (!match) return null
-
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const hour = Number(match[4])
-  const minute = Number(match[5])
-  const second = Number(match[6])
-
-  const dt = new Date(year, month - 1, day, hour, minute, second)
-
-  return Number.isNaN(dt.getTime()) ? null : dt
+  const dt = DateTime.fromFormat(textOf(value), "yyyyMMdd'T'HHmmss", { zone: APP_TIMEZONE })
+  return dt.isValid ? dt.toJSDate() : null
 }
 
 function tryBuildStartTimeRaw(dateText: string, timeText: string): string {

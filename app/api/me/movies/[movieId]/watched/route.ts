@@ -1,3 +1,5 @@
+import { isJsonObject } from '@/lib/api/input'
+import { DateTime } from 'luxon'
 import { NextResponse } from 'next/server'
 
 import {
@@ -22,10 +24,8 @@ function parseOptionalBoolean(input: unknown) {
   return typeof input === 'boolean' ? input : 'invalid'
 }
 
-function parseRatingInput(input: unknown): number | null | 'invalid' {
-  if (typeof input === 'undefined' || input === null) {
-    return null
-  }
+function parseRatingInput(input: unknown): number | null | undefined | 'invalid' {
+  if (typeof input === 'undefined' || input === null) return input
 
   if (typeof input !== 'number' || Number.isNaN(input) || input < 0 || input > 5) {
     return 'invalid'
@@ -46,15 +46,10 @@ function parseWatchedAtInput(input: unknown): Date | null | 'invalid' {
   const trimmed = input.trim()
   if (!trimmed) return null
 
-  const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-
-  if (dateOnlyMatch) {
-    const [, year, month, day] = dateOnlyMatch
-    return new Date(`${year}-${month}-${day}T12:00:00.000Z`)
-  }
-
-  const parsed = new Date(trimmed)
-  return Number.isNaN(parsed.getTime()) ? 'invalid' : parsed
+  if (!/^\d{4}-\d{2}-\d{2}(?:T.+)?$/.test(trimmed)) return 'invalid'
+  const parsed = DateTime.fromISO(trimmed, { zone: 'UTC' })
+  if (!parsed.isValid) return 'invalid'
+  return (trimmed.length === 10 ? parsed.set({ hour: 12 }) : parsed).toJSDate()
 }
 
 async function resolveWatchedRouteTarget(params: WatchedRouteContext['params']) {
@@ -88,13 +83,10 @@ export async function PUT(request: Request, { params }: WatchedRouteContext) {
     return buildInvalidJsonResponse()
   }
 
-  const payload = body as {
-    confirmRemoveWant?: unknown
-    preserveWatchedAt?: unknown
-    watchedAt?: unknown
-    rating?: unknown
-    reviewText?: unknown
+  if (!isJsonObject(body)) {
+    return jsonError('INVALID_BODY', 'Request body must be a JSON object.', 400)
   }
+  const payload = body
   const confirmRemoveWant = parseOptionalBoolean(payload.confirmRemoveWant)
   const preserveWatchedAt = parseOptionalBoolean(payload.preserveWatchedAt)
 
@@ -142,7 +134,7 @@ export async function PUT(request: Request, { params }: WatchedRouteContext) {
     return jsonError('INVALID_REVIEW', 'reviewText must be a string or null.', 400)
   }
 
-  const reviewText = typeof payload.reviewText === 'string' ? payload.reviewText : null
+  const reviewText = payload.reviewText
 
   if (getReviewWordCount(reviewText) > 200) {
     return jsonError('REVIEW_TOO_LONG', 'reviewText must be 200 words or fewer.', 400)

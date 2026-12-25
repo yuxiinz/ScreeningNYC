@@ -1,3 +1,4 @@
+import { isPositiveInt32 } from '@/lib/api/input'
 import { prisma } from '@/lib/prisma'
 import {
   MARKETPLACE_POST_TYPES,
@@ -75,7 +76,7 @@ function validateMarketplacePostFields(input: {
     throw new MarketplaceValidationError('type must be BUY or SELL.')
   }
 
-  if (!Number.isInteger(input.quantity) || input.quantity <= 0) {
+  if (!isPositiveInt32(input.quantity)) {
     throw new MarketplaceValidationError('quantity must be a positive integer.')
   }
 
@@ -83,20 +84,15 @@ function validateMarketplacePostFields(input: {
     throw new MarketplaceValidationError('Contact info is required.')
   }
 
-  if (input.type === 'SELL') {
-    if (
-      !Number.isInteger(input.priceCents) ||
-      (input.priceCents as number) < 0
-    ) {
-      throw new MarketplaceValidationError(
-        'priceCents must be a non-negative integer for SELL posts.'
-      )
-    }
+  if (input.type === 'SELL' && input.priceCents !== 0 && !isPositiveInt32(input.priceCents)) {
+    throw new MarketplaceValidationError(
+      'priceCents must be a non-negative integer for SELL posts.'
+    )
   }
 }
 
 function validateMarketplacePostInput(input: UpsertMarketplacePostInput) {
-  if (!Number.isInteger(input.showtimeId) || input.showtimeId <= 0) {
+  if (!isPositiveInt32(input.showtimeId)) {
     throw new MarketplaceValidationError('showtimeId must be a positive integer.')
   }
 
@@ -110,11 +106,7 @@ function validateMarketplacePostsInput(input: UpsertMarketplacePostsInput) {
     )
   }
 
-  if (
-    input.showtimeIds.some(
-      (showtimeId) => !Number.isInteger(showtimeId) || showtimeId <= 0
-    )
-  ) {
+  if (input.showtimeIds.some((showtimeId) => !isPositiveInt32(showtimeId))) {
     throw new MarketplaceValidationError(
       'showtimeIds must contain only positive integers.'
     )

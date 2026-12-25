@@ -3,13 +3,13 @@ import 'dotenv/config'
 import { Prisma } from '@prisma/client'
 
 import { type FallbackMovieData } from '@/lib/movie/movie-data'
-import { upsertMovie } from '@/lib/ingest/services/persist-service'
+import { upsertMovie } from '@/lib/movie/persistence'
 import { disconnectPrisma } from '@/lib/ingest/services/db-admin'
 import { canonicalizeTitle } from '@/lib/ingest/core/screening-title'
 import {
   searchTmdbMovie,
   type TmdbMovie,
-} from '@/lib/ingest/services/tmdb-service'
+} from '@/lib/movie/tmdb'
 import {
   collectCanonicalMovieTitleCandidates,
   getMovieReleaseYear,

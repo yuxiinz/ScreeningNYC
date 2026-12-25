@@ -1,3 +1,4 @@
+import { isPositiveInt32 } from './input'
 import { NextResponse } from 'next/server'
 
 import {
@@ -25,7 +26,7 @@ async function parseTmdbId(request: Request) {
   try {
     const { tmdbId } = (await request.json()) as { tmdbId?: unknown }
 
-    if (typeof tmdbId === 'number' && Number.isInteger(tmdbId) && tmdbId > 0) {
+    if (isPositiveInt32(tmdbId)) {
       return tmdbId
     }
   } catch {

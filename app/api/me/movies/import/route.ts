@@ -1,3 +1,4 @@
+import { isJsonObject } from '@/lib/api/input'
 import { CsvError } from 'csv-parse/sync'
 import { NextResponse } from 'next/server'
 
@@ -11,11 +12,6 @@ import { importMoviesForUser } from '@/lib/user-movies/import'
 
 const MAX_CSV_CONTENT_LENGTH = 2_000_000
 
-type MovieImportRequest = {
-  listType?: unknown
-  csvContent?: unknown
-}
-
 export async function POST(request: Request) {
   const userId = await getCurrentUserId()
 
@@ -23,12 +19,16 @@ export async function POST(request: Request) {
     return buildUnauthorizedResponse()
   }
 
-  let body: MovieImportRequest
+  let body: unknown
 
   try {
-    body = (await request.json()) as MovieImportRequest
+    body = await request.json()
   } catch {
     return buildInvalidJsonResponse()
+  }
+
+  if (!isJsonObject(body)) {
+    return jsonError('INVALID_BODY', 'Request body must be a JSON object.', 400)
   }
 
   const listType = body.listType

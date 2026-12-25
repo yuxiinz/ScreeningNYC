@@ -1,3 +1,4 @@
+import { parseRouteId } from './input'
 import { NextResponse } from 'next/server'
 
 export function jsonError(code: string, message: string, status: number) {
@@ -23,11 +24,5 @@ export async function getPositiveIntegerParam(
   key: string
 ) {
   const values = await params
-  const parsedValue = Number.parseInt(values[key] || '', 10)
-
-  if (!Number.isInteger(parsedValue) || parsedValue <= 0) {
-    return null
-  }
-
-  return parsedValue
+  return parseRouteId(values[key])
 }

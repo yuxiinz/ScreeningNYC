@@ -4,12 +4,11 @@ import { test } from 'node:test'
 import {
   buildTmdbQueryCandidates,
   expandTmdbQueryVariants,
-} from '../lib/ingest/services/tmdb-service'
+} from '../lib/movie/tmdb'
 import {
   detectCsvProvider,
-  parseDoubanCsv,
+  parseMovieCsv,
   parseFlexibleRating,
-  parseLetterboxdCsv,
 } from '../lib/user-movies/import-parser'
 
 test('detectCsvProvider recognizes Douban headers', () => {
@@ -18,13 +17,13 @@ test('detectCsvProvider recognizes Douban headers', () => {
   assert.equal(provider, 'douban')
 })
 
-test('parseDoubanCsv splits multilingual titles and keeps countries', () => {
+test('Douban import splits multilingual titles and keeps countries', () => {
   const csv = [
     '封面\t标题\t个人评分\t打分日期\t我的短评\t上映日期\t制片国家\t条目链接',
     'https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1371691835.jpg\t秘密/Secret/Himitsu\t3\t2026/03/28\tTest review\t1999/09/25\t日本\thttps://movie.douban.com/subject/1305084/',
   ].join('\n')
 
-  const rows = parseDoubanCsv(csv)
+  const { rows } = parseMovieCsv(csv)
 
   assert.equal(rows.length, 1)
   assert.equal(rows[0].title, '秘密')
@@ -34,13 +33,13 @@ test('parseDoubanCsv splits multilingual titles and keeps countries', () => {
   assert.equal(rows[0].releaseDate?.toISOString(), '1999-09-25T12:00:00.000Z')
 })
 
-test('parseLetterboxdCsv preserves half-star ratings', () => {
+test('Letterboxd import preserves half-star ratings', () => {
   const csv = [
     'LetterboxdURI,tmdbID,imdbID,Title,Year,Directors,Rating,WatchedDate,Review',
     'https://letterboxd.com/film/test/,603,tt0133093,The Matrix,1999,"Lana Wachowski, Lilly Wachowski",4.5,2026-03-28,Still great',
   ].join('\n')
 
-  const rows = parseLetterboxdCsv(csv)
+  const { rows } = parseMovieCsv(csv)
 
   assert.equal(rows.length, 1)
   assert.equal(rows[0].tmdbId, 603)
@@ -82,4 +81,17 @@ test('buildTmdbQueryCandidates prefers slash aliases before the first translated
     }),
     ['Ностальгия', 'Nostalghia', '怀乡', '乡愁']
   )
+})
+
+test('invalid dates, numeric suffixes and malformed ratings are not imported as valid data', () => {
+  const { rows } = parseMovieCsv('Name,WatchedDate,tmdbID,Rating\nTest,2026-02-30,12x,4.5bad')
+  assert.equal(rows[0].watchedAt, undefined)
+  assert.equal(rows[0].tmdbId, undefined)
+  assert.equal(rows[0].rating, undefined)
+})
+
+test('import handles quoted multiline reviews and rejects unsupported columns', () => {
+  const { rows } = parseMovieCsv('Name,Letterboxd URI,Review\nFilm,https://letterboxd.com/film/test/,"a,b\nc"')
+  assert.equal(rows[0].reviewText, 'a,b\nc')
+  assert.throws(() => parseMovieCsv('x,y\n1,2'), /Unsupported CSV columns/)
 })

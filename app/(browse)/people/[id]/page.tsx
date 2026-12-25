@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import { parseRouteId } from '@/lib/api/input'
 
 import BackButton from '@/components/BackButton'
 import MovieGridCard from '@/components/movie/MovieGridCard'
@@ -14,9 +15,9 @@ export default async function PersonDetailPage({
 }) {
   const currentUserIdPromise = getCurrentUserId()
   const { id } = await params
-  const personId = Number.parseInt(id, 10)
+  const personId = parseRouteId(id)
 
-  if (!Number.isInteger(personId) || personId <= 0) {
+  if (!personId) {
     notFound()
   }
 

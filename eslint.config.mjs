@@ -39,6 +39,7 @@ const PUBLIC_READ_ONLY = [
 
 const WRITE_ONLY_MODULES = [
   "@/lib/ingest/services/persist-service",
+  "@/lib/movie/persistence",
   "@/lib/movie/resolve",
   "@/lib/movie/merge-service",
   "@/lib/movie/canonical-merge",
@@ -121,7 +122,7 @@ const eslintConfig = defineConfig([
         {
           patterns: [
             {
-              group: ["@/lib/prisma", "**/prisma", "@prisma/client", "@/lib/ingest/services/*", "../services/*"],
+              group: ["@/lib/movie/persistence", "**/movie/persistence", "@/lib/prisma", "**/prisma", "@prisma/client", "@/lib/ingest/services/*", "../services/*"],
               message:
                 "Adapters return ScrapedShowtime[] and never touch the database; persistence is lib/ingest/pipeline.ts.",
             },

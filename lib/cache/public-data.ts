@@ -1,4 +1,4 @@
-import { cacheLife, cacheTag } from 'next/cache'
+import { cacheLife, cacheTag, io } from 'next/cache'
 import { DateTime } from 'luxon'
 
 import { prisma } from '@/lib/prisma'
@@ -13,6 +13,16 @@ import { APP_TIMEZONE, getDateKeyInAppTimezone } from '@/lib/timezone'
 
 export { PUBLIC_CACHE_TAGS } from '@/lib/cache/public-data-tags'
 import { PUBLIC_CACHE_TAGS } from '@/lib/cache/public-data-tags'
+
+// Resolve the date per request before passing it to the cached loaders.
+export async function getRequestTime() {
+  await io()
+  return new Date()
+}
+
+export async function getRequestDateKey() {
+  return getDateKeyInAppTimezone(await getRequestTime())
+}
 
 const TODAY_SCHEDULE_CACHE = {
   stale: 300,
@@ -116,10 +126,7 @@ export async function getCachedHomeMovies({
 
   const now = new Date()
   const upcomingShowtimeWhere = {
-    startTime: {
-      gt: now,
-    },
-    status: 'SCHEDULED' as const,
+    ...getUpcomingShowtimeWhere(now),
     ...(theaterIds.length > 0
       ? {
           theaterId: {
@@ -270,9 +277,7 @@ export async function getCachedDateShowtimes({
         },
       },
     },
-    orderBy: {
-      startTime: 'asc',
-    },
+    orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
   })
 }
 
@@ -346,12 +351,7 @@ export async function getCachedMovieDetail(movieId: number, todayKey: string) {
             },
           },
         },
-        where: {
-          startTime: {
-            gt: new Date(),
-          },
-          status: 'SCHEDULED',
-        },
+        where: getUpcomingShowtimeWhere(),
         orderBy: { startTime: 'asc' },
       },
     },

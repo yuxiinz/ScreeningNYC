@@ -11,8 +11,19 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: screeningnyc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d screeningnyc_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/screeningnyc_test
 
     steps:
       - name: Checkout repository
@@ -21,14 +32,14 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Generate Prisma Client
-        run: npx prisma generate
+      - name: Apply migrations
+        run: npx prisma migrate deploy
 
       - name: Generate Next route types
         run: npx next typegen
@@ -41,6 +52,9 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Test against PostgreSQL
+        run: npm run test:integration
 
       - name: Build
         run: npm run build

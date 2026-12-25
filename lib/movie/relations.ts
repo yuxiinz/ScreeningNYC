@@ -220,21 +220,12 @@ export async function syncMovieDirectors(
     })
   }
 
+  // Missing credits are not evidence that previously linked directors are gone.
+  if (!rows.length) return
+
   await prisma.$transaction([
-    prisma.moviePerson.deleteMany({
-      where: {
-        movieId,
-        kind: 'DIRECTOR',
-      },
-    }),
-    ...(rows.length > 0
-      ? [
-          prisma.moviePerson.createMany({
-            data: rows,
-            skipDuplicates: true,
-          }),
-        ]
-      : []),
+    prisma.moviePerson.deleteMany({ where: { movieId, kind: 'DIRECTOR' } }),
+    prisma.moviePerson.createMany({ data: rows, skipDuplicates: true }),
   ])
 }
 

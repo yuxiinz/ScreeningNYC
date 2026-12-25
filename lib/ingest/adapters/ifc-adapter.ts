@@ -6,11 +6,10 @@ import { fetchHtml, isMissingPageError } from '../core/http'
 import {
   cleanText,
   decodeHtmlEntities,
-  normalizeWhitespace,
 } from '../core/text'
 import { buildAbsoluteUrl } from '../core/url'
 import { parseYear, parseRuntimeMinutes } from '../core/meta'
-import { parseShowtime, formatShowtimeRaw } from '../core/datetime'
+import { buildShowtimeRaw } from '../core/datetime'
 
 const IFC_BASE = 'https://www.ifccenter.com'
 const IFC_HOME = 'https://www.ifccenter.com/'
@@ -83,19 +82,6 @@ function parseAccessibility(value?: string | null): string[] | null {
     .map((x) => cleanText(x))
     .filter(Boolean)
   return arr.length ? arr : null
-}
-
-function buildIfcStartTimeRaw(dateLabel: string, timeLabel: string): string {
-  const parsed = parseShowtime({
-    dateText: dateLabel,
-    timeText: timeLabel,
-  })
-
-  if (parsed) {
-    return formatShowtimeRaw(parsed)
-  }
-
-  return `${normalizeWhitespace(dateLabel)} ${normalizeWhitespace(timeLabel)}`.trim()
 }
 
 function extractSourceShowtimeId(ticketUrl?: string | null): string | undefined {
@@ -218,7 +204,7 @@ function parseScheduleFromDetailPage(
       .each((__, timeEl) => {
         const timeLabel = cleanText($(timeEl).find('span').first().text())
         const ticketUrl = absoluteUrl($(timeEl).find('a.ifc-button').attr('href'))
-        const startTimeRaw = buildIfcStartTimeRaw(dateLabel, timeLabel)
+        const startTimeRaw = buildShowtimeRaw(dateLabel, timeLabel)
 
         if (!dateLabel || !timeLabel) return
 

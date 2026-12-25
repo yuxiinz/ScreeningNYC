@@ -1,4 +1,4 @@
-import { auth } from '@/auth'
+import { getCurrentUserId } from '@/lib/auth/require-user-id'
 
 import Header from '@/components/Header'
 
@@ -7,8 +7,8 @@ export default async function SiteShell({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const session = await auth()
-  const isAuthenticated = Boolean(session?.user?.id)
+  const userId = await getCurrentUserId()
+  const isAuthenticated = Boolean(userId)
 
   return (
     <div className="min-h-screen bg-page-bg px-5 py-10 text-text-primary">

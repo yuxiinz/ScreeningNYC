@@ -1,6 +1,7 @@
 // lib/ingest/core/datetime.ts
 
 import { DateTime } from 'luxon'
+import { APP_TIMEZONE } from '@/lib/timezone'
 import { normalizeWhitespace } from './text'
 
 export type ParsedTimeParts = {
@@ -43,44 +44,14 @@ function stripHtml(input?: string | null): string {
 }
 
 export function normalizeDateLabel(input?: string | null): string {
-  let s = normalizeWhitespace(stripHtml(input))
-  if (!s) return ''
-
-  s = s.replace(/\u00a0/g, ' ')
-  s = s.replace(/\s+/g, ' ')
-  s = s.replace(/\s*,\s*/g, ', ')
-  s = s.replace(/\s+/g, ' ')
-  s = s.trim()
-
-  return s
+  return normalizeWhitespace(stripHtml(input)).replace(/\s*,\s*/g, ', ').trim()
 }
 
 export function normalizeTimeLabel(input?: string | null): string {
-  let s = normalizeWhitespace(stripHtml(input))
-  if (!s) return ''
-
-  s = s.replace(/\u00a0/g, ' ')
-
-  s = s.replace(/\ba\.\s*m\./gi, 'AM')
-  s = s.replace(/\bp\.\s*m\./gi, 'PM')
-  s = s.replace(/\ba\.m\./gi, 'AM')
-  s = s.replace(/\bp\.m\./gi, 'PM')
-  s = s.replace(/\ba\s*m\b/gi, 'AM')
-  s = s.replace(/\bp\s*m\b/gi, 'PM')
-
-  s = s.replace(/(\d)(am|pm)\b/gi, '$1 $2')
-  s = s.replace(/(\d:\d{2})(am|pm)\b/gi, '$1 $2')
-
-  s = s.replace(/\.(?=\d)/g, ':')
-  s = s.replace(/\./g, ' ')
-
-  s = s.replace(/^(.*?)(am|pm)$/i, (_, a, b) => `${a.trim()} ${b.toUpperCase()}`)
-  s = s.replace(/\bam\b/gi, 'AM')
-  s = s.replace(/\bpm\b/gi, 'PM')
-  s = s.replace(/\s+/g, ' ')
-  s = s.trim()
-
-  return s
+  return normalizeWhitespace(stripHtml(input))
+    .replace(/\.(?=\d)/g, ':')
+    .replace(/\s*([ap])\.?\s*m\.?$/i, (_, letter: string) => ' ' + letter.toUpperCase() + 'M')
+    .trim()
 }
 
 export function inferScreeningYear(
@@ -88,14 +59,12 @@ export function inferScreeningYear(
   day: number,
   now: Date = new Date()
 ): number {
-  const current = DateTime.fromJSDate(now).startOf('day')
+  const current = DateTime.fromJSDate(now, { zone: APP_TIMEZONE }).startOf('day')
   const currentYear = current.year
 
-  const candidates = [
-    DateTime.fromObject({ year: currentYear - 1, month, day }).startOf('day'),
-    DateTime.fromObject({ year: currentYear, month, day }).startOf('day'),
-    DateTime.fromObject({ year: currentYear + 1, month, day }).startOf('day'),
-  ].filter((dt) => dt.isValid)
+  const candidates = [currentYear - 1, currentYear, currentYear + 1]
+    .map((year) => DateTime.fromObject({ year, month, day }, { zone: APP_TIMEZONE }))
+    .filter((dt) => dt.isValid)
 
   if (!candidates.length) {
     return currentYear
@@ -115,136 +84,47 @@ export function inferScreeningYear(
   return best.year
 }
 
-function monthNameToNumber(monthText: string): number | undefined {
-  return MONTH_MAP[monthText.toLowerCase()]
-}
-
-function tryBuildDate(
-  monthText: string,
-  dayText: string,
-  yearText?: string | null,
-  now: Date = new Date()
-): Date | null {
-  const month = monthNameToNumber(monthText)
-  const day = Number(dayText)
-
-  if (!month || !Number.isFinite(day) || day < 1 || day > 31) {
-    return null
-  }
-
-  const year = yearText ? Number(yearText) : inferScreeningYear(month, day, now)
-  if (!Number.isFinite(year)) return null
-
-  const dt = DateTime.fromObject({
-    year,
-    month,
-    day,
-    hour: 0,
-    minute: 0,
-    second: 0,
-    millisecond: 0,
-  })
-
-  return dt.isValid ? dt.toJSDate() : null
-}
+const DATE_LABEL = new RegExp(
+  `^(?:${WEEKDAY_PATTERN},?\\s+)?([A-Za-z]+)\\.?\\s+(\\d{1,2})(?:,?\\s+(\\d{4}))?$`,
+  'i'
+)
 
 export function parseDateLabel(
   dateText?: string | null,
   now: Date = new Date()
 ): Date | null {
-  const s = normalizeDateLabel(dateText)
-  if (!s) return null
+  const label = normalizeDateLabel(dateText)
+  const named = label.match(DATE_LABEL)
+  const numeric = label.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/)
+  const iso = label.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!named && !numeric && !iso) return null
 
-  const patterns: RegExp[] = [
-    new RegExp(
-      `^(?:${WEEKDAY_PATTERN})\\s+([A-Za-z]+)\\s+(\\d{1,2})$`,
-      'i'
-    ),
+  const month = named ? MONTH_MAP[named[1].toLowerCase()] : Number(numeric?.[1] ?? iso?.[2])
+  const day = Number(named?.[2] ?? numeric?.[2] ?? iso?.[3])
+  if (!month || month > 12 || day < 1 || day > 31) return null
 
-    new RegExp(
-      `^(?:${WEEKDAY_PATTERN}),?\\s+([A-Za-z]+)\\s+(\\d{1,2})$`,
-      'i'
-    ),
-
-    new RegExp(
-      `^(?:${WEEKDAY_PATTERN}),?\\s+([A-Za-z]+)\\s+(\\d{1,2}),\\s*(\\d{4})$`,
-      'i'
-    ),
-
-    /^([A-Za-z]+)\s+(\d{1,2})$/i,
-
-    /^([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})$/i,
-  ]
-
-  for (const pattern of patterns) {
-    const match = s.match(pattern)
-    if (!match) continue
-
-    const monthText = match[1]
-    const dayText = match[2]
-    const yearText = match[3]
-
-    const result = tryBuildDate(monthText, dayText, yearText, now)
-    if (result) return result
-  }
-
-  return null
+  const explicitYear = named?.[3] ?? numeric?.[3] ?? iso?.[1]
+  const year = explicitYear
+    ? Number(explicitYear) + (explicitYear.length === 2 ? 2000 : 0)
+    : inferScreeningYear(month, day, now)
+  const dt = DateTime.fromObject({ year, month, day }, { zone: APP_TIMEZONE })
+  return dt.isValid ? dt.toJSDate() : null
 }
 
 export function parseTimeLabel(timeText?: string | null): ParsedTimeParts | null {
   const s = normalizeTimeLabel(timeText)
   if (!s) return null
 
-  let match = s.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i)
-  if (match) {
-    let hour = Number(match[1])
-    const minute = Number(match[2])
-    const meridiem = match[3].toUpperCase()
+  const match = s.match(/^(\d{1,2})(?::(\d{2}))?(?: (AM|PM))?$/)
+  if (!match || (!match[2] && !match[3])) return null
 
-    if (hour < 1 || hour > 12 || minute < 0 || minute > 59) {
-      return null
-    }
-
-    if (meridiem === 'AM') {
-      if (hour === 12) hour = 0
-    } else {
-      if (hour !== 12) hour += 12
-    }
-
-    return { hour, minute }
-  }
-
-  match = s.match(/^(\d{1,2})\s*(AM|PM)$/i)
-  if (match) {
-    let hour = Number(match[1])
-    const meridiem = match[2].toUpperCase()
-
-    if (hour < 1 || hour > 12) {
-      return null
-    }
-
-    if (meridiem === 'AM') {
-      if (hour === 12) hour = 0
-    } else {
-      if (hour !== 12) hour += 12
-    }
-
-    return { hour, minute: 0 }
-  }
-
-  match = s.match(/^(\d{1,2}):(\d{2})$/)
-  if (match) {
-    const hour = Number(match[1])
-    const minute = Number(match[2])
-
-    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-      return null
-    }
-
-    return { hour, minute }
-  }
-
-  return null
+  const hour = Number(match[1])
+  const minute = Number(match[2] ?? 0)
+  const meridiem = match[3]
+  if (minute > 59 || hour > 23) return null
+  if (!meridiem) return { hour, minute }
+  if (hour < 1 || hour > 12) return null
+  return { hour: hour % 12 + (meridiem === 'PM' ? 12 : 0), minute }
 }
 
 export function combineDateAndTime(
@@ -254,7 +134,7 @@ export function combineDateAndTime(
   const time = parseTimeLabel(timeText)
   if (!time) return null
 
-  const base = DateTime.fromJSDate(date)
+  const base = DateTime.fromJSDate(date, { zone: APP_TIMEZONE })
 
   const dt = base.set({
     hour: time.hour,
@@ -263,7 +143,8 @@ export function combineDateAndTime(
     millisecond: 0,
   })
 
-  return dt.isValid ? dt.toJSDate() : null
+  // Luxon rolls nonexistent local times forward during the spring DST gap.
+  return dt.isValid && dt.hour === time.hour ? dt.toJSDate() : null
 }
 
 export function parseShowtime(input: {
@@ -293,14 +174,8 @@ export function buildShowtimeRaw(
   return `${normalizeWhitespace(dateText)} ${normalizeWhitespace(timeText)}`.trim()
 }
 
-export function formatDateForRaw(date: Date): string {
-  return DateTime.fromJSDate(date).toFormat('cccc, LLLL d, yyyy')
-}
-
-export function formatTimeForRaw(date: Date): string {
-  return DateTime.fromJSDate(date).toFormat('h:mm a')
-}
-
 export function formatShowtimeRaw(date: Date): string {
-  return `${formatDateForRaw(date)} ${formatTimeForRaw(date)}`
+  return DateTime.fromJSDate(date, { zone: APP_TIMEZONE })
+    .setLocale('en-US')
+    .toFormat('cccc, LLLL d, yyyy h:mm a')
 }

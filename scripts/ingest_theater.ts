@@ -52,7 +52,7 @@ async function cleanupExpiredShowtimes() {
 }
 
 function isRunFailure(result: TheaterRunResult) {
-  return result.status === 'failed' || result.stats.filmFailedCount > 0
+  return result.status === 'failed' || !result.stats.canceledMarked
 }
 
 function formatResult(result: TheaterRunResult) {
@@ -62,7 +62,7 @@ function formatResult(result: TheaterRunResult) {
 
   const s = result.stats
   return [
-    `[${s.theaterSlug}] ${s.filmFailedCount > 0 ? 'partial' : 'success'}`,
+    `[${s.theaterSlug}] ${s.canceledMarked ? 'success' : 'partial'}`,
     `raw=${s.rawCount}`,
     `parsed=${s.parsedCount}`,
     `deduped=${s.dedupedCount}`,

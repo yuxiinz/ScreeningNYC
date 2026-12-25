@@ -4,7 +4,7 @@ import { canonicalizeTitle } from '@/lib/ingest/core/screening-title'
 import { cleanText, normalizeWhitespace } from '@/lib/ingest/core/text'
 import { buildNormalizedTitleFields, normalizeMovieName } from '@/lib/movie/normalize'
 import { pickDistinctOriginalTitle } from '@/lib/movie/canonical'
-import type { TmdbMovie } from '@/lib/ingest/services/tmdb-service'
+import type { TmdbMovie } from '@/lib/movie/tmdb'
 
 type DbClient = typeof prisma | Prisma.TransactionClient
 

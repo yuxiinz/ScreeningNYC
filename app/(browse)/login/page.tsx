@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 
-import { auth } from '@/auth'
+import { getCurrentUserId } from '@/lib/auth/require-user-id'
 import LoginPanel from '@/components/auth/LoginPanel'
 import { getAuthFeatureFlags } from '@/lib/auth/env'
 import { getFirstSearchParamValue } from '@/lib/routing/search-params'
@@ -31,10 +31,10 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<LoginPageSearchParams>
 }) {
-  const session = await auth()
+  const userId = await getCurrentUserId()
   const params = await searchParams
 
-  if (session?.user?.id) {
+  if (userId) {
     redirect(getSafeRedirectTo(params.redirectTo))
   }
 

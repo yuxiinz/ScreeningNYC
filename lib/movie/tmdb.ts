@@ -1,10 +1,8 @@
-// lib/ingest/services/tmdb-service.ts
-
-import { canonicalizeTitle, normalizeScreeningMovieTitle } from '../core/screening-title'
+import { canonicalizeTitle, normalizeScreeningMovieTitle } from '@/lib/ingest/core/screening-title'
 import {
   normalizeWhitespace,
   isLikelyProgramTitle,
-} from '../core/text'
+} from '@/lib/ingest/core/text'
 import { fetchJson } from '@/lib/http/server-fetch'
 import { mapTmdbMovieCreditsToDirectors } from '@/lib/people/tmdb'
 import type { MovieDirectorSyncInput } from '@/lib/people/types'

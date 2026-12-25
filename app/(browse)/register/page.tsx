@@ -1,12 +1,12 @@
 import { redirect } from 'next/navigation'
 
-import { auth } from '@/auth'
+import { getCurrentUserId } from '@/lib/auth/require-user-id'
 import RegisterForm from '@/components/auth/RegisterForm'
 
 export default async function RegisterPage() {
-  const session = await auth()
+  const userId = await getCurrentUserId()
 
-  if (session?.user?.id) {
+  if (userId) {
     redirect('/me')
   }
 

@@ -31,7 +31,7 @@ export function normalizeDirectorName(input?: string | null): string {
 }
 
 export function extractImdbIdFromUrl(input?: string | null): string | null {
-  const match = (input || '').match(/tt\d{7,10}/i)
+  const match = (input || '').match(/\btt\d{7,10}\b/i)
   return match?.[0]?.toLowerCase() || null
 }
 
@@ -44,11 +44,10 @@ function normalizeResourceUrl(input?: string | null): string | null {
 
   try {
     const url = new URL(trimmed)
-    url.hash = ''
-
-    return url.toString().replace(/\/+$/, '')
+    if (!['http:', 'https:'].includes(url.protocol) || url.pathname === '/') return null
+    return url.origin + url.pathname.replace(/\/+$/, '')
   } catch {
-    return trimmed.replace(/\/+$/, '')
+    return null
   }
 }
 
@@ -167,7 +166,11 @@ function pickBestMovieMatch(
   let bestMatch: Movie | null = null
   let bestScore = Number.NEGATIVE_INFINITY
 
+  const imdbId = extractImdbIdFromUrl(input.imdbId)
   movies.forEach((movie) => {
+    const candidateId = extractImdbIdFromUrl(movie.imdbUrl)
+    if (imdbId && candidateId && imdbId !== candidateId) return
+
     if (!directorMatches(input.directorText, movie.directorText)) {
       return
     }
@@ -310,55 +313,26 @@ export async function findLocalMovieByImportMatch(
     }
   }
 
-  const imdbId = extractImdbIdFromUrl(input.imdbId) || input.imdbId?.toLowerCase() || null
-
+  // The indexed id is authoritative. URL filters only narrow the candidates:
+  // /film/alien must not resolve to /film/aliens, nor tt1234567 to tt12345678.
+  const imdbId = extractImdbIdFromUrl(input.imdbId)
   if (imdbId) {
-    const movie = await db.movie.findFirst({
-      where: {
-        imdbUrl: {
-          contains: imdbId,
-          mode: 'insensitive',
-        },
-      },
+    const candidates = await db.movie.findMany({
+      where: { imdbUrl: { contains: imdbId, mode: 'insensitive' } },
     })
-
-    if (movie) {
-      return movie
-    }
+    const movie = candidates.find((row) => extractImdbIdFromUrl(row.imdbUrl) === imdbId)
+    if (movie) return movie
   }
 
-  const doubanUrl = normalizeResourceUrl(input.doubanUrl)
+  for (const field of ['doubanUrl', 'letterboxdUrl'] as const) {
+    const url = normalizeResourceUrl(input[field])
+    if (!url) continue
 
-  if (doubanUrl) {
-    const movie = await db.movie.findFirst({
-      where: {
-        doubanUrl: {
-          startsWith: doubanUrl,
-          mode: 'insensitive',
-        },
-      },
+    const candidates = await db.movie.findMany({
+      where: { [field]: { startsWith: url, mode: 'insensitive' } },
     })
-
-    if (movie) {
-      return movie
-    }
-  }
-
-  const letterboxdUrl = normalizeResourceUrl(input.letterboxdUrl)
-
-  if (letterboxdUrl) {
-    const movie = await db.movie.findFirst({
-      where: {
-        letterboxdUrl: {
-          startsWith: letterboxdUrl,
-          mode: 'insensitive',
-        },
-      },
-    })
-
-    if (movie) {
-      return movie
-    }
+    const movie = candidates.find((row) => normalizeResourceUrl(row[field]) === url)
+    if (movie) return movie
   }
 
   const titleCandidates = getTitleCandidates(input)

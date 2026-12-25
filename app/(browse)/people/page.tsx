@@ -6,6 +6,7 @@ import PaginationControls from '@/components/PaginationControls'
 import PersonListActions from '@/components/person/PersonListActions'
 import PersonPhotoImage from '@/components/person/PersonPhotoImage'
 import { getCurrentUserId } from '@/lib/auth/require-user-id'
+import { getUpcomingShowtimeWhere } from '@/lib/showtime/display'
 import { prisma } from '@/lib/prisma'
 import { parsePositivePage } from '@/lib/routing/search-params'
 import { getPersonStatesForUser } from '@/lib/user-people/service'
@@ -20,7 +21,6 @@ export default async function PeoplePage({
   const params = await searchParams
   const currentPage = parsePositivePage(params.page)
   const currentUserId = await getCurrentUserId()
-  const now = new Date()
   const [totalCount, linkedCount] = await Promise.all([
     prisma.person.count(),
     prisma.person.count({
@@ -30,12 +30,7 @@ export default async function PeoplePage({
             kind: 'DIRECTOR',
             movie: {
               showtimes: {
-                some: {
-                  startTime: {
-                    gt: now,
-                  },
-                  status: 'SCHEDULED',
-                },
+                some: getUpcomingShowtimeWhere(),
               },
             },
           },

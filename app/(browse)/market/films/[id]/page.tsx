@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { parseRouteId } from '@/lib/api/input'
 
 import MarketplacePostCard from '@/components/marketplace/MarketplacePostCard'
 import ShowtimeRow from '@/components/showtime/ShowtimeRow'
@@ -22,9 +23,9 @@ export default async function MarketplaceMoviePage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  const movieId = Number.parseInt(id, 10)
+  const movieId = parseRouteId(id)
 
-  if (!Number.isInteger(movieId) || movieId <= 0) {
+  if (!movieId) {
     notFound()
   }
 

@@ -1,10 +1,7 @@
-import { MovieIdentityConflictError } from '@/lib/ingest/services/persist-service'
+import { MovieIdentityConflictError } from '@/lib/movie/persistence'
 import { resolveMovieFromImportInput } from '@/lib/movie/resolve'
 import {
-  detectCsvProvider,
-  parseCsvHeaders,
-  parseDoubanCsv,
-  parseLetterboxdCsv,
+  parseMovieCsv,
   type CsvProvider,
 } from '@/lib/user-movies/import-parser'
 import { addWant, markWatched } from '@/lib/user-movies/service'
@@ -36,16 +33,7 @@ export async function importMoviesForUser(
     csvContent: string
   }
 ): Promise<MovieImportSummary> {
-  const provider = detectCsvProvider(parseCsvHeaders(input.csvContent))
-
-  if (!provider) {
-    throw new Error('Unsupported CSV columns. Expected a Douban or Letterboxd export.')
-  }
-
-  const rows =
-    provider === 'douban'
-      ? parseDoubanCsv(input.csvContent)
-      : parseLetterboxdCsv(input.csvContent)
+  const { provider, rows } = parseMovieCsv(input.csvContent)
 
   const items: MovieImportSummaryItem[] = []
   let importedCount = 0
@@ -107,6 +95,7 @@ export async function importMoviesForUser(
       const result = await markWatched(userId, resolved.movie.id, {
         confirmRemoveWant: true,
         watchedAt: row.watchedAt,
+        preserveWatchedAt: true,
         rating: row.rating,
         reviewText: row.reviewText,
       })
@@ -138,10 +127,8 @@ export async function importMoviesForUser(
         title: row.title,
         message:
           error instanceof MovieIdentityConflictError
-            ? error.message
-            : error instanceof Error
-              ? error.message
-              : 'Import failed for this row.',
+            ? 'The supplied identifiers match different films.'
+            : 'Import failed for this row.',
       })
     }
   }

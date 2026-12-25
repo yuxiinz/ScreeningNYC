@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 
+import { getUpcomingShowtimeWhere } from '@/lib/showtime/display'
 import { prisma } from '@/lib/prisma'
 import {
   buildCollectionStateMap,
@@ -33,10 +34,7 @@ async function movieHasUpcomingShowtimes(movieId: number, now: Date = new Date()
   const showtime = await prisma.showtime.findFirst({
     where: {
       movieId,
-      startTime: {
-        gt: now,
-      },
-      status: 'SCHEDULED',
+      ...getUpcomingShowtimeWhere(now),
     },
     select: {
       id: true,
@@ -296,12 +294,7 @@ export async function getWantListPageData(userId: string) {
           doubanUrl: true,
           letterboxdUrl: true,
           showtimes: {
-            where: {
-              startTime: {
-                gt: now,
-              },
-              status: 'SCHEDULED',
-            },
+            where: getUpcomingShowtimeWhere(now),
             orderBy: {
               startTime: 'asc',
             },

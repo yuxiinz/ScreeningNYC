@@ -6,7 +6,7 @@ import {
   normalizeScreeningMovieTitle,
   parseScreeningTitle,
 } from '../lib/ingest/core/screening-title'
-import { searchTmdbMovie } from '../lib/ingest/services/tmdb-service'
+import { searchTmdbMovie } from '../lib/movie/tmdb'
 
 test('parseScreeningTitle strips bracketed formats into rawFormat', () => {
   const parsed = parseScreeningTitle('Mulholland Drive [35mm]')

@@ -1,3 +1,4 @@
+import { isJsonObject, isPositiveInt32 } from '@/lib/api/input'
 import { MarketplaceValidationError } from '@/lib/marketplace/shared'
 import { normalizeMarketplacePostType } from '@/lib/marketplace/shared'
 
@@ -69,7 +70,7 @@ function parsePositiveIntegerList(value: unknown, fieldName: string) {
   const parsedValues: number[] = []
 
   for (const entry of value) {
-    if (!Number.isInteger(entry) || entry <= 0) {
+    if (!isPositiveInt32(entry)) {
       throw new MarketplaceValidationError(
         `${fieldName} must contain only positive integers.`
       )
@@ -94,11 +95,13 @@ function parseMarketplacePostBody<TShowtimeFields>(
   body: unknown,
   parseShowtimeFields: (payload: UpsertBodyPayload) => TShowtimeFields
 ): ParsedMarketplacePostCommonBody & TShowtimeFields {
-  const payload = body as UpsertBodyPayload
+  if (!isJsonObject(body)) {
+    throw new MarketplaceValidationError('Request body must be a JSON object.')
+  }
 
   return {
-    ...parseUpsertCommonFields(payload),
-    ...parseShowtimeFields(payload),
+    ...parseUpsertCommonFields(body),
+    ...parseShowtimeFields(body),
   }
 }
 

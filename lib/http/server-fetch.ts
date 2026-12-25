@@ -156,6 +156,8 @@ async function request<T>(
   }
 
   const url = buildUrl(input, params)
+  // Query parameters can contain API keys and private search terms.
+  const errorUrl = url.split(/[?#]/, 1)[0]
   const requestHeaders = new Headers(headers)
 
   let requestBody = body
@@ -185,7 +187,7 @@ async function request<T>(
         headers: response.headers,
         status: response.status,
         statusText: response.statusText,
-        url,
+        url: errorUrl,
       })
     }
 
@@ -198,7 +200,7 @@ async function request<T>(
     }
   } catch (error) {
     if (timeoutSignal.timedOut()) {
-      throw new Error(`HTTP request timed out after ${timeout}ms: ${url}`)
+      throw new Error(`HTTP request timed out after ${timeout}ms: ${errorUrl}`)
     }
 
     throw error

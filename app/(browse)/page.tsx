@@ -13,6 +13,7 @@ import MovieExternalLinks from '@/components/movie/MovieExternalLinks'
 import {
   getCachedHomeMovies,
   getCachedTheaterDirectory,
+  getRequestDateKey,
 } from '@/lib/cache/public-data'
 import { getCurrentUserId } from '@/lib/auth/require-user-id'
 import {
@@ -21,7 +22,6 @@ import {
   parsePositivePage,
   parseTheaterSlugs,
 } from '@/lib/routing/search-params'
-import { getTodayInAppTimezone } from '@/lib/timezone'
 import { getMovieStatesForUser } from '@/lib/user-movies/service'
 
 const HOME_MOVIE_GRID_ID = 'home-movie-grid'
@@ -43,7 +43,7 @@ export default async function HomePage({
   const pageSize = gridColumns * HOME_GRID_ROWS_PER_PAGE
   const currentPage = parsePositivePage(params.page)
 
-  const todayKey = getTodayInAppTimezone()
+  const todayKey = await getRequestDateKey()
   const [currentUserId, allTheaters, homeMovies] = await Promise.all([
     getCurrentUserId(),
     getCachedTheaterDirectory(),

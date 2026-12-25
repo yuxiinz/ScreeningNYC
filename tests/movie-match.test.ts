@@ -246,3 +246,24 @@ test('chooseMergedReleaseDate prefers tmdb dates over local year-only placeholde
 
   assert.equal(result?.toISOString(), '2025-10-31T00:00:00.000Z')
 })
+
+test('external links require a complete resource id even when their prefixes match', async () => {
+  const { findLocalMovieByImportMatch } = await loadMatchModule()
+  const rows = [
+    { id: 1, letterboxdUrl: 'https://letterboxd.com/film/aliens/', imdbUrl: 'https://imdb.com/title/tt12345678/' },
+    { id: 2, letterboxdUrl: 'https://letterboxd.com/film/alien/', imdbUrl: 'https://imdb.com/title/tt1234567/' },
+  ]
+  const db = { movie: { findMany: async () => rows } } as never
+  const byTitle = await findLocalMovieByImportMatch({ letterboxdUrl: 'https://letterboxd.com/film/alien/?ref=csv' }, db)
+  const byId = await findLocalMovieByImportMatch({ imdbId: 'tt1234567' }, db)
+  assert.equal(byTitle?.id, 2)
+  assert.equal(byId?.id, 2)
+})
+
+test('a title match cannot override a different IMDb identifier', async () => {
+  const { findLocalMovieByImportMatch } = await loadMatchModule()
+  const movie = { id: 1, title: 'Same title', imdbUrl: 'https://imdb.com/title/tt12345678/' }
+  const db = { movie: { findMany: async () => [movie] } } as never
+  const match = await findLocalMovieByImportMatch({ title: movie.title, imdbId: 'tt1234567' }, db)
+  assert.equal(match, null)
+})

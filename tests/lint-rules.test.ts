@@ -52,7 +52,7 @@ export async function scrape(load: () => Promise<string>) {
 })
 
 test('adapters may not import the database or persistence services', async () => {
-  for (const source of ['@/lib/prisma', '../services/persist-service', '@prisma/client']) {
+  for (const source of ['@/lib/prisma', '../services/persist-service', '@/lib/movie/persistence', '@prisma/client']) {
     const messages = await ruleMessages(
       'lib/ingest/adapters/example-adapter.ts',
       `import { x } from '${source}'\nexport const y = x\n`
@@ -66,6 +66,7 @@ test('adapters may not import the database or persistence services', async () =>
 
 test('public pages and cache loaders may not write to the database', async () => {
   const cases: Array<[string, string]> = [
+    ['lib/cache/public-data.ts', `import { upsertMovie } from '@/lib/movie/persistence'\nexport const load = upsertMovie\n`],
     ['app/(browse)/films/[id]/page.tsx', `import { prisma } from '@/lib/prisma'\nexport default async function Page() { await prisma.movie.update({ where: { id: 1 }, data: {} }); return null }\n`],
     ['app/(browse)/people/[id]/page.tsx', `import { syncMovieDirectors } from '@/lib/movie/relations'\nexport default async function Page() { await syncMovieDirectors(1, []); return null }\n`],
     ['lib/cache/public-data.ts', `import { resolveMovieFromTmdbId } from '@/lib/movie/resolve'\nexport const load = resolveMovieFromTmdbId\n`],

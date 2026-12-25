@@ -40,35 +40,18 @@ function detectDelimiter(csvContent: string) {
 }
 
 function parseCsvRecords(csvContent: string) {
-  const delimiter = detectDelimiter(csvContent)
-  const headerRow = parse(csvContent, {
-    bom: true,
-    columns: false,
-    delimiter,
-    relax_column_count: true,
-    skip_empty_lines: true,
-    to_line: 1,
-    trim: true,
-  }) as string[][]
   const rawRecords = parse(csvContent, {
     bom: true,
-    columns: true,
-    delimiter,
+    delimiter: detectDelimiter(csvContent),
     skip_empty_lines: true,
     relax_column_count: true,
     trim: true,
-  }) as Array<Record<string, string>>
+  }) as string[][]
 
-  const headers = (headerRow[0] || []).map(normalizeHeader)
-  const records = rawRecords.map((record) => {
-    const normalizedRecord = new Map<string, string>()
-
-    Object.entries(record).forEach(([key, value]) => {
-      normalizedRecord.set(normalizeHeader(key), normalizeCell(value))
-    })
-
-    return normalizedRecord
-  })
+  const headers = (rawRecords.shift() ?? []).map(normalizeHeader)
+  const records = rawRecords.map((record) =>
+    new Map(headers.map((header, i) => [header, normalizeCell(record[i])]))
+  )
 
   return {
     headers,
@@ -99,12 +82,9 @@ function parseInteger(input?: string | null) {
     return undefined
   }
 
-  const parsed = Number.parseInt(trimmed, 10)
-  return Number.isInteger(parsed) ? parsed : undefined
-}
-
-export function parseCsvHeaders(csvContent: string) {
-  return parseCsvRecords(csvContent).headers
+  if (!/^\d+$/.test(trimmed)) return undefined
+  const parsed = Number(trimmed)
+  return Number.isSafeInteger(parsed) ? parsed : undefined
 }
 
 export function parseFlexibleDate(input?: string | null) {
@@ -118,7 +98,13 @@ export function parseFlexibleDate(input?: string | null) {
 
   if (fullDateMatch) {
     const [, year, month, day] = fullDateMatch
-    return buildUtcNoonDate(Number(year), Number(month), Number(day))
+    const date = buildUtcNoonDate(Number(year), Number(month), Number(day))
+    if (
+      date.getUTCFullYear() !== Number(year) ||
+      date.getUTCMonth() + 1 !== Number(month) ||
+      date.getUTCDate() !== Number(day)
+    ) return undefined
+    return date
   }
 
   const yearMatch = trimmed.match(/^(\d{4})$/)
@@ -143,11 +129,8 @@ export function parseFlexibleRating(input?: string | null) {
     return undefined
   }
 
-  const parsed = Number.parseFloat(trimmed)
-
-  if (Number.isNaN(parsed)) {
-    return undefined
-  }
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return undefined
+  const parsed = Number(trimmed)
 
   if (parsed < 0 || parsed > 5) {
     return undefined
@@ -188,9 +171,18 @@ export function detectCsvProvider(headers: string[]): CsvProvider | null {
   return null
 }
 
-export function parseDoubanCsv(csvContent: string): NormalizedImportMovieRow[] {
-  const { records } = parseCsvRecords(csvContent)
+export function parseMovieCsv(csvContent: string) {
+  const { headers, records } = parseCsvRecords(csvContent)
+  const provider = detectCsvProvider(headers)
+  if (!provider) {
+    throw new Error('Unsupported CSV columns. Expected a Douban or Letterboxd export.')
+  }
 
+  const rows = provider === 'douban' ? parseDoubanRows(records) : parseLetterboxdRows(records)
+  return { provider, rows }
+}
+
+function parseDoubanRows(records: NormalizedCsvRecord[]): NormalizedImportMovieRow[] {
   return records
     .map((record, index) => {
       const rawTitle = getRecordValue(record, ['标题'])
@@ -218,9 +210,7 @@ export function parseDoubanCsv(csvContent: string): NormalizedImportMovieRow[] {
     .filter((row) => row.title)
 }
 
-export function parseLetterboxdCsv(csvContent: string): NormalizedImportMovieRow[] {
-  const { records } = parseCsvRecords(csvContent)
-
+function parseLetterboxdRows(records: NormalizedCsvRecord[]): NormalizedImportMovieRow[] {
   return records
     .map((record, index) => {
       const title = getRecordValue(record, ['Title', 'Name'])

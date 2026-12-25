@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { parseRouteId } from '@/lib/api/input'
 
 import BackButton from '@/components/BackButton'
 import MovieListActions from '@/components/movie/MovieListActions'
@@ -14,6 +15,7 @@ import { getCurrentUserId } from '@/lib/auth/require-user-id'
 import {
   getCachedMovieDetail,
   getMovieDirectorPeople,
+  getRequestDateKey,
 } from '@/lib/cache/public-data'
 import {
   cleanDirectorText,
@@ -23,7 +25,6 @@ import { getMovieStatesForUser } from '@/lib/user-movies/service'
 import {
   formatDateKeyInAppTimezone,
   getDateKeyInAppTimezone,
-  getTodayInAppTimezone,
 } from '@/lib/timezone'
 
 type MovieDetailShowtime = ShowtimeRowItem
@@ -83,13 +84,13 @@ export default async function MovieDetailPage({
 }) {
   const { id } = await params
   const currentUserIdPromise = getCurrentUserId()
-  const movieId = parseInt(id, 10)
+  const movieId = parseRouteId(id)
 
-  if (!Number.isInteger(movieId) || movieId <= 0) {
+  if (!movieId) {
     notFound()
   }
 
-  const todayKey = getTodayInAppTimezone()
+  const todayKey = await getRequestDateKey()
   const movie = await getCachedMovieDetail(movieId, todayKey)
 
   if (!movie) return notFound()

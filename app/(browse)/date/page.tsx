@@ -5,12 +5,14 @@ import Link from 'next/link'
 import BackToTopButton from '@/components/BackToTopButton'
 import DateSelector from '@/components/DateSelector'
 import PosterImage from '@/components/movie/PosterImage'
-import ShowtimeRow from '@/components/showtime/ShowtimeRow'
+import DateShowtimes from '@/components/showtime/DateShowtimes'
+import type { ShowtimeRowItem } from '@/components/showtime/ShowtimeRow'
 import TheaterFilter from '@/components/TheaterFilter'
 import MovieExternalLinks from '@/components/movie/MovieExternalLinks'
 import {
   getCachedDateShowtimes,
   getCachedTheaterDirectory,
+  getRequestTime,
 } from '@/lib/cache/public-data'
 import {
   cleanDirectorText,
@@ -19,10 +21,7 @@ import {
   getFirstSearchParamValue,
   parseTheaterSlugs,
 } from '@/lib/routing/search-params'
-import {
-  APP_TIMEZONE,
-  getTodayInAppTimezone,
-} from '@/lib/timezone'
+import { APP_TIMEZONE, getDateKeyInAppTimezone } from '@/lib/timezone'
 import { DateTime } from 'luxon'
 
 const POSTER_CARD_CLASS =
@@ -60,8 +59,8 @@ export default async function DatePage({
 }) {
   const params = await searchParams
 
-  const nowNy = DateTime.now().setZone(APP_TIMEZONE)
-  const today = getTodayInAppTimezone(nowNy.toJSDate())
+  const now = await getRequestTime()
+  const today = getDateKeyInAppTimezone(now)
   const targetDate = resolveSafeDate(params.date, today)
   const selectedTheaterSlugs = [...new Set(parseTheaterSlugs(params.theaters))].sort()
   const [allTheaters, showtimes] = await Promise.all([
@@ -84,39 +83,24 @@ export default async function DatePage({
     .filter(theater => selectedTheaterSlugs.includes(theater.slug))
     .map(theater => theater.name)
 
-  type ShowtimeItem = typeof showtimes[number]
-  type GroupedMovie = ShowtimeItem['movie'] & {
-    showtimes: ShowtimeItem[]
+  type GroupedMovie = (typeof showtimes)[number]['movie'] & {
+    showtimes: ShowtimeRowItem[]
   }
 
-  const groupedByMovie: Record<number, GroupedMovie> = {}
+  // The query orders by start time. A Map keeps the first screening and
+  // film order intact, even when the same film plays at several theaters.
+  const groupedByMovie = new Map<number, GroupedMovie>()
+  for (const { movie, movieId, ...showtime } of showtimes) {
+    // Today's cached schedule can still contain a screening that just started.
+    if (targetDate === today && showtime.startTime <= now) continue
 
-  showtimes.forEach((showtime: ShowtimeItem) => {
-    if (!groupedByMovie[showtime.movieId]) {
-      groupedByMovie[showtime.movieId] = {
-        ...showtime.movie,
-        showtimes: [],
-      }
-    }
+    const group = groupedByMovie.get(movieId)
+    if (group) group.showtimes.push(showtime)
+    else groupedByMovie.set(movieId, { ...movie, showtimes: [showtime] })
+  }
 
-    groupedByMovie[showtime.movieId].showtimes.push(showtime)
-  })
-
-  const moviesOnDate: GroupedMovie[] = Object.values(groupedByMovie)
-    .map(movie => ({
-      ...movie,
-      showtimes: [...movie.showtimes].sort(
-        (a, b) => a.startTime.getTime() - b.startTime.getTime()
-      ),
-    }))
-    .sort((a, b) => {
-      const aFirst =
-        a.showtimes[0]?.startTime.getTime() ?? Number.MAX_SAFE_INTEGER
-      const bFirst =
-        b.showtimes[0]?.startTime.getTime() ?? Number.MAX_SAFE_INTEGER
-      return aFirst - bFirst
-    })
-
+  const moviesOnDate = [...groupedByMovie.values()]
+  const scheduleKey = [targetDate, ...selectedTheaterSlugs].join(':')
   const filmCount = moviesOnDate.length
 
   const subtitle =
@@ -193,51 +177,12 @@ export default async function DatePage({
                       className="mb-[30px] gap-3 text-[11px] font-bold"
                     />
 
-                    <div className="flex flex-col gap-3">
-                      {movie.showtimes.slice(0, 1).map(showtime => (
-                        <ShowtimeRow
-                          key={showtime.id}
-                          movieTitle={movie.title}
-                          showtime={showtime}
-                          fallbackRuntimeMinutes={movie.runtimeMinutes}
-                          theaterClassName="text-[0.9rem] tracking-[0.5px] text-text-muted"
-                          ticketLinkClassName="whitespace-nowrap border-b border-text-primary pb-0.5 text-[0.8rem] text-text-primary opacity-75 no-underline"
-                        />
-                      ))}
-
-                      {movie.showtimes.length > 1 ? (
-                        <details className="group">
-                          <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-[0.78rem] font-bold tracking-[0.08em] text-text-muted transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-input">
-                            <span className="group-open:hidden">
-                              SHOW {movie.showtimes.length - 1} MORE SHOWTIME
-                              {movie.showtimes.length === 2 ? '' : 'S'}
-                            </span>
-                            <span className="hidden group-open:inline">
-                              HIDE ADDITIONAL SHOWTIMES
-                            </span>
-                            <span
-                              aria-hidden="true"
-                              className="transition-transform group-open:rotate-180"
-                            >
-                              ↓
-                            </span>
-                          </summary>
-
-                          <div className="mt-3 flex flex-col gap-3">
-                            {movie.showtimes.slice(1).map(showtime => (
-                              <ShowtimeRow
-                                key={showtime.id}
-                                movieTitle={movie.title}
-                                showtime={showtime}
-                                fallbackRuntimeMinutes={movie.runtimeMinutes}
-                                theaterClassName="text-[0.9rem] tracking-[0.5px] text-text-muted"
-                                ticketLinkClassName="whitespace-nowrap border-b border-text-primary pb-0.5 text-[0.8rem] text-text-primary opacity-75 no-underline"
-                              />
-                            ))}
-                          </div>
-                        </details>
-                      ) : null}
-                    </div>
+                    <DateShowtimes
+                      key={scheduleKey}
+                      movieTitle={movie.title}
+                      runtimeMinutes={movie.runtimeMinutes}
+                      showtimes={movie.showtimes}
+                    />
                   </div>
                 </section>
               )

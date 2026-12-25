@@ -5,7 +5,7 @@ import { type FallbackMovieData } from '@/lib/movie/movie-data'
 import {
   mergeMovieImportLinks,
   upsertMovie,
-} from '@/lib/ingest/services/persist-service'
+} from '@/lib/movie/persistence'
 import {
   searchTmdbMovie,
   type TmdbMovie,
@@ -13,7 +13,7 @@ import {
   type TmdbMovieDetailResponse,
   type TmdbCreditsResponse,
   type TmdbExternalIdsResponse,
-} from '@/lib/ingest/services/tmdb-service'
+} from '@/lib/movie/tmdb'
 import {
   extractImdbIdFromUrl,
   findLocalMovieByImportMatch,
@@ -194,6 +194,7 @@ export async function fetchTmdbMovieById(tmdbId: number): Promise<TmdbMovie> {
 }
 
 function buildFallbackFromImportInput(input: MovieImportResolveInput): FallbackMovieData {
+  const imdbId = extractImdbIdFromUrl(input.imdbId)
   return {
     title: input.title,
     titleCandidates: input.titleCandidates,
@@ -201,7 +202,7 @@ function buildFallbackFromImportInput(input: MovieImportResolveInput): FallbackM
     releaseYear: input.releaseYear,
     releaseDate: input.releaseDate,
     posterUrl: input.posterUrl,
-    imdbUrl: input.imdbId ? `https://www.imdb.com/title/${input.imdbId}` : undefined,
+    imdbUrl: imdbId ? `https://www.imdb.com/title/${imdbId}` : undefined,
     doubanUrl: input.doubanUrl,
     letterboxdUrl: input.letterboxdUrl,
     productionCountriesText: input.productionCountriesText,
@@ -231,8 +232,7 @@ export async function resolveMovieFromImportInput(
   input: MovieImportResolveInput
 ): Promise<MovieImportResolveResult> {
   const fallback = buildFallbackFromImportInput(input)
-  const normalizedInputImdbId =
-    extractImdbIdFromUrl(input.imdbId) || input.imdbId?.toLowerCase() || null
+  const normalizedInputImdbId = extractImdbIdFromUrl(input.imdbId)
 
   if (input.tmdbId) {
     const movie = await resolveMovieFromTmdbId(input.tmdbId, fallback)

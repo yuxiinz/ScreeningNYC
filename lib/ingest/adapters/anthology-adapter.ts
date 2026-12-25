@@ -14,7 +14,7 @@ import {
 } from '../core/text'
 import { buildAbsoluteUrl } from '../core/url'
 import { parseRuntimeMinutes, parseYear } from '../core/meta'
-import { formatShowtimeRaw, parseShowtime } from '../core/datetime'
+import { buildShowtimeRaw } from '../core/datetime'
 
 const ANTHOLOGY_BASE_URL = 'https://www.anthologyfilmarchives.org'
 const VEEZI_BASE_URL = 'https://ticketing.uswest.veezi.com'
@@ -107,19 +107,6 @@ function getNoteLines(notes: cheerio.Cheerio<AnyNode>): string[] {
 
     return true
   })
-}
-
-function buildStartTimeRaw(dateText: string, timeText: string): string {
-  const parsed = parseShowtime({
-    dateText,
-    timeText,
-  })
-
-  if (parsed) {
-    return formatShowtimeRaw(parsed)
-  }
-
-  return `${normalizeWhitespace(dateText)} ${normalizeWhitespace(timeText)}`.trim()
 }
 
 function normalizeVeeziDateText(value?: string | null): string {
@@ -919,7 +906,7 @@ function parseCalendarShowingRows(
   return timeEntries.map((entry) => ({
     movieTitle: normalizedMovieTitle,
     shownTitle,
-    startTimeRaw: buildStartTimeRaw(dateText, entry.timeText),
+    startTimeRaw: buildShowtimeRaw(dateText, entry.timeText),
     ticketUrl,
     sourceUrl: buildShowingSourceUrl(sourceUrlBase, entry.sourceShowtimeId),
     rawFormat: meta.rawFormat,
@@ -1019,7 +1006,7 @@ function parseVeeziFilmBlock(
       rows.push({
         movieTitle: normalizedMovieTitle,
         shownTitle,
-        startTimeRaw: buildStartTimeRaw(normalizeVeeziDateText(dateText), timeText),
+        startTimeRaw: buildShowtimeRaw(normalizeVeeziDateText(dateText), timeText),
         ticketUrl,
         sourceUrl,
         rawFormat: meta.rawFormat,
