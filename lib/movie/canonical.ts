@@ -347,6 +347,16 @@ export function isLikelyCanonicalDuplicate(
     return false
   }
 
+  // A title contained in a longer one (series prefix, program header) is only
+  // evidence of the same film when both rows name directors and they agree.
+  if (
+    !titleOverlap.exact &&
+    (splitDirectorNames(targetMovie.directorText).length === 0 ||
+      splitDirectorNames(candidateMovie.directorText).length === 0)
+  ) {
+    return false
+  }
+
   const hasDirectorInfo = Boolean(targetMovie.directorText || candidateMovie.directorText)
   if (hasDirectorInfo && !directorTextLikelyMatches(targetMovie.directorText, candidateMovie.directorText)) {
     return false

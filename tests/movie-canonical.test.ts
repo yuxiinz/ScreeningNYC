@@ -182,6 +182,41 @@ test('isLikelyCanonicalDuplicate refuses loose one-word containment matches', ()
   )
 })
 
+test('isLikelyCanonicalDuplicate refuses series-prefix containment without directors on both sides', () => {
+  // Anthology "Narrow Rooms" series: the program row's alias is the series name,
+  // which every film of the series carries in its own alias.
+  const program = {
+    id: 140629,
+    title: 'Narrow Rooms: 2 X HISAYASU SATŌ',
+    originalTitle: 'Narrow Rooms',
+    directorText: null,
+    releaseDate: new Date('1989-01-01T00:00:00.000Z'),
+    tmdbId: null,
+  }
+
+  for (const film of [
+    {
+      id: 105692,
+      title: 'Jerker',
+      originalTitle: 'Narrow Rooms: JERKER',
+      directorText: 'Hugh Harrison',
+      releaseDate: new Date('1991-01-01T00:00:00.000Z'),
+      tmdbId: 279368,
+    },
+    {
+      id: 25333,
+      title: 'Strangers on a Train',
+      originalTitle: 'Narrow Rooms: STRANGERS ON A TRAIN',
+      directorText: 'Alfred Hitchcock',
+      releaseDate: new Date('1951-06-27T00:00:00.000Z'),
+      tmdbId: 845,
+    },
+  ]) {
+    assert.equal(isLikelyCanonicalDuplicate(program, film, [program.title]), false)
+    assert.equal(isLikelyCanonicalDuplicate(film, program), false)
+  }
+})
+
 test('isLikelyCanonicalDuplicate refuses to merge different tmdb ids', () => {
   assert.equal(
     isLikelyCanonicalDuplicate(
